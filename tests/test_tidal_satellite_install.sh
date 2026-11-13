@@ -8,7 +8,9 @@
 #   invalid one is asked again
 # - install.conf writers (bash + PowerShell) emit TIDAL_SATELLITE_SERVER
 # - firstboot sanitizes the key, rejects it on non-client profiles, and
-#   starts + verifies the satellite before finalize arms overlayroot
+#   pulls with the shared puller, starts + verifies the satellite before
+#   finalize arms overlayroot
+# - install_profile_supports_tidal_satellite: client only
 # - device-smoke checks the satellite stack when its .env exists
 
 set -euo pipefail
@@ -30,8 +32,10 @@ assert_eq() {
     if [[ "$1" == "$2" ]]; then ok "$3"; else ko "$3 (got '$1', expected '$2')"; fi
 }
 
-assert_contains() {
-    if grep -qF -- "$2" <<<"$1"; then ok "$3"; else ko "$3 (missing '$2')"; fi
+# assert_in FILE PATTERN DESC — extended regex, so callers match stable
+# tokens instead of whole source lines.
+assert_in() {
+    if grep -qE -- "$2" "$1"; then ok "$3"; else ko "$3 (no match for '$2' in ${1##*/})"; fi
 }
 
 TMP=$(mktemp -d)
@@ -79,28 +83,40 @@ assert_eq "$TIDAL_SATELLITE_SERVER" "nas.local" "invalid host is asked again"
 
 echo
 echo "=== install.conf writers ==="
-assert_contains "$(<"$PREP")" 'TIDAL_SATELLITE_SERVER=$TIDAL_SATELLITE_SERVER' "prepare-sd.sh writes TIDAL_SATELLITE_SERVER"
-assert_contains "$(<"$PS1_FILE")" 'TIDAL_SATELLITE_SERVER=$TidalSatelliteServer' "prepare-sd.ps1 writes TIDAL_SATELLITE_SERVER"
-assert_contains "$(<"$PS1_FILE")" "'client/tidal-satellite/contrib/tidal-satellite/docker-compose.yml'" "prepare-sd.ps1 verifies the staged satellite"
-assert_contains "$(<"$PROJECT_DIR/install.conf.template")" "TIDAL_SATELLITE_SERVER=" "install.conf.template documents the key"
+assert_in "$PREP" '^TIDAL_SATELLITE_SERVER=\$TIDAL_SATELLITE_SERVER$' "prepare-sd.sh writes TIDAL_SATELLITE_SERVER"
+assert_in "$PS1_FILE" '^TIDAL_SATELLITE_SERVER=\$TidalSatelliteServer$' "prepare-sd.ps1 writes TIDAL_SATELLITE_SERVER"
+assert_in "$PS1_FILE" "'client/tidal-satellite/contrib/tidal-satellite/docker-compose.yml'" "prepare-sd.ps1 verifies the staged satellite"
+assert_in "$PROJECT_DIR/install.conf.template" '^TIDAL_SATELLITE_SERVER=$' "install.conf.template documents the key"
+
+echo
+echo "=== install_profile_supports_tidal_satellite ==="
+# shellcheck source=../scripts/common/install-profile.sh
+source "$PROJECT_DIR/scripts/common/install-profile.sh"
+for t in client client-native server both ""; do
+    expected=1; [[ "$t" == "client" ]] && expected=0
+    rc=0; install_profile_supports_tidal_satellite "$t" || rc=$?
+    assert_eq "$rc" "$expected" "profile '${t:-<empty>}' → rc $expected"
+done
+assert_in "$PREP" 'install_profile_supports_tidal_satellite "\$INSTALL_TYPE"' "prepare-sd.sh asks only when the profile supports it"
+assert_in "$FIRSTBOOT" '! install_profile_supports_tidal_satellite "\$INSTALL_TYPE"' "firstboot rejects the key on other profiles"
 
 echo
 echo "=== firstboot ==="
-fb=$(<"$FIRSTBOOT")
-assert_contains "$fb" 'TIDAL_SATELLITE_SERVER=$(sanitize_hostname "$(install_conf_get TIDAL_SATELLITE_SERVER' "firstboot sanitizes the key"
-assert_contains "$fb" 'if [[ -n "$TIDAL_SATELLITE_SERVER" && "$INSTALL_TYPE" != "client" ]]; then' "firstboot rejects the satellite on non-client profiles"
-sat_line=$(grep -n 'checkpoint_done "tidal-satellite"' "$FIRSTBOOT" | head -1 | cut -d: -f1)
+assert_in "$FIRSTBOOT" 'sanitize_hostname "\$\(install_conf_get TIDAL_SATELLITE_SERVER' "firstboot sanitizes the key"
+assert_in "$FIRSTBOOT" 'verify_compose_stack .*"tidal-satellite"' "firstboot verifies the satellite stack"
+assert_in "$FIRSTBOOT" 'pull_compose_images ' "firstboot pulls through the shared puller (retry, disk check)"
+sat_line=$(grep -n 'run_checkpointed_phase "tidal-satellite"' "$FIRSTBOOT" | head -1 | cut -d: -f1)
 ro_line=$(grep -n 'setup_readonly_fs "\$RO_MODE_SCRIPT"' "$FIRSTBOOT" | head -1 | cut -d: -f1)
 if [[ -n "$sat_line" && -n "$ro_line" && "$sat_line" -lt "$ro_line" ]]; then
     ok "satellite starts before overlayroot is armed (line $sat_line < $ro_line)"
 else
     ko "satellite step must come before setup_readonly_fs (sat=$sat_line ro=$ro_line)"
 fi
-assert_contains "$fb" 'verify_compose_stack "$_sat_compose_dir/docker-compose.yml" "tidal-satellite"' "firstboot verifies the satellite stack"
 
 echo
 echo "=== device-smoke ==="
-assert_contains "$(<"$SMOKE")" 'check_compose_stack /opt/tidal-satellite/contrib/tidal-satellite/docker-compose.yml "tidal-satellite"' "device-smoke checks the satellite stack"
+assert_in "$SMOKE" 'detect_dir "" tidal-connect /opt/tidal-satellite/contrib/tidal-satellite' "device-smoke finds a configured satellite"
+assert_in "$SMOKE" 'check_compose_stack "\$SATELLITE_DIR/docker-compose.yml" "tidal-satellite"' "device-smoke checks the satellite stack"
 
 echo
 echo "Results: $pass passed, $fail failed"

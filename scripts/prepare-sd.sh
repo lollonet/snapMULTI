@@ -818,7 +818,7 @@ if install_profile_needs_client_stack "$INSTALL_TYPE"; then
 fi
 
 TIDAL_SATELLITE_SERVER=""
-if [[ "$INSTALL_TYPE" == "client" ]]; then
+if install_profile_supports_tidal_satellite "$INSTALL_TYPE"; then
     get_tidal_satellite_config
     echo "Tidal satellite: ${TIDAL_SATELLITE_SERVER:-off}"
     echo ""
@@ -1257,6 +1257,7 @@ if install_profile_needs_client_stack "$INSTALL_TYPE"; then
              client/scripts/common/env-reader.sh \
              client/tidal-satellite/contrib/tidal-satellite/docker-compose.yml \
              client/tidal-satellite/scripts/tidal/tidal-relay.py \
+             client/tidal-satellite/scripts/tidal/tidal-meta-bridge.sh \
              client/tidal-satellite/config/tidal-asound.conf \
              client/snapclient.conf; do
         if [[ -f "$DEST/$f" ]]; then

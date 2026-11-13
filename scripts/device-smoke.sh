@@ -179,6 +179,9 @@ detect_native_client_dir() {
 
 SERVER_DIR="$(detect_dir "$SERVER_DIR" snapserver /opt/snapmulti "${SCRIPT_DIR}/.." || true)"
 CLIENT_DIR="$(detect_dir "$CLIENT_DIR" snapclient /opt/snapclient "${SCRIPT_DIR}/../client/common" || true)"
+# Tidal satellite (SD install or manual, docs/ADVANCED.md): its .env is
+# written only when a server was named, so finding it is the intent.
+SATELLITE_DIR="$(detect_dir "" tidal-connect /opt/tidal-satellite/contrib/tidal-satellite || true)"
 NATIVE_CLIENT_DIR=""
 INSTALL_TYPE_NATIVE_CLIENT="false"
 if [[ -z "$CLIENT_DIR" ]]; then
@@ -435,10 +438,8 @@ case "$MODE" in
         elif [[ -n "$CLIENT_DIR" ]]; then
             check_compose_stack "$CLIENT_DIR/docker-compose.yml" "client"
         fi
-        # Tidal satellite: firstboot writes its .env only when install.conf
-        # named a server, so the file records the install-time intent.
-        if [[ -f /opt/tidal-satellite/contrib/tidal-satellite/.env ]]; then
-            check_compose_stack /opt/tidal-satellite/contrib/tidal-satellite/docker-compose.yml "tidal-satellite"
+        if [[ -n "$SATELLITE_DIR" ]]; then
+            check_compose_stack "$SATELLITE_DIR/docker-compose.yml" "tidal-satellite"
         fi
         ;;
     both)

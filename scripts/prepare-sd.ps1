@@ -369,6 +369,7 @@ function Assert-PreparedSdCard {
             'client/scripts/common/env-reader.sh',
             'client/tidal-satellite/contrib/tidal-satellite/docker-compose.yml',
             'client/tidal-satellite/scripts/tidal/tidal-relay.py',
+            'client/tidal-satellite/scripts/tidal/tidal-meta-bridge.sh',
             'client/tidal-satellite/config/tidal-asound.conf',
             'client/snapclient.conf'
         )) {

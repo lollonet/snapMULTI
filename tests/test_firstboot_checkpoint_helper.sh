@@ -34,9 +34,9 @@ assert 'grep -qE "^run_checkpointed_phase\\(\\) \\{" "$FIRSTBOOT"' \
 
 echo
 echo "=== Migration: callsites use the helper ==="
-# `deps` and `docker` migrated; their explicit `if checkpoint_reached` /
+# `deps`, `docker` and `tidal-satellite` use the helper; their explicit `if checkpoint_reached` /
 # `checkpoint_done` calls are gone, replaced by run_checkpointed_phase.
-for cp in deps docker; do
+for cp in deps docker tidal-satellite; do
     if grep -qE "run_checkpointed_phase \"${cp}\"" "$FIRSTBOOT"; then
         echo "  PASS: $cp uses run_checkpointed_phase"
         pass=$((pass + 1))
@@ -55,10 +55,10 @@ for cp in deps docker; do
 done
 
 echo
-echo "=== Non-migration: 5 remaining checkpoints stay inline ==="
-# fuse-overlayfs-switched, deploy, setup, music, tidal-satellite have
-# multi-exit-path bodies or nested checkpoints — left inline by design (PR5 description).
-for cp in fuse-overlayfs-switched deploy setup music tidal-satellite; do
+echo "=== Non-migration: 4 remaining checkpoints stay inline ==="
+# fuse-overlayfs-switched, deploy, setup, music have multi-exit-path
+# bodies or nested checkpoints — left inline by design (PR5 description).
+for cp in fuse-overlayfs-switched deploy setup music; do
     if grep -qE "checkpoint_reached \"${cp}\"" "$FIRSTBOOT"; then
         echo "  PASS: $cp checkpoint still inline (not migrated, intentional)"
         pass=$((pass + 1))
