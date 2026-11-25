@@ -13,7 +13,7 @@
 # matches "Zero 2 W". The standard scripts/setup.sh stays untouched
 # for all other client models.
 #
-# Sibling: scripts/common/system-tune.sh::tune_pi_zero_2w_swap_safety()
+# Sibling: scripts/common/system-tune.sh::tune_appliance_swap_safety()
 # masks zram swap services to prevent overlay tmpfs fill — that fix
 # is wired into firstboot.sh BEFORE setup.sh runs (must precede
 # overlayroot activation).
@@ -550,7 +550,7 @@ ok "Docker-only assets pruned"
 # NOT call raspi-config nonint do_overlayfs 0 here. Firstboot will
 # enable overlayroot AFTER this script returns, by which point the
 # zram mask symlinks (installed pre-overlayroot by
-# tune_pi_zero_2w_swap_safety) are already in the underlying ext4.
+# tune_appliance_swap_safety) are already in the underlying ext4.
 
 if [[ "$ENABLE_READONLY" == "false" ]]; then
     info "Read-only filesystem disabled (--no-readonly)"

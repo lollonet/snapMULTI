@@ -125,7 +125,7 @@ COMMON_MODULE_DIR=""
 for _mod_candidate in \
     "$SCRIPT_DIR/common" \
     "$SCRIPT_DIR/../scripts/common" \
-    "$(dirname "$0")/common"; do
+    "$SCRIPT_DIR/../../../scripts/common"; do
     if [[ -d "$_mod_candidate" ]]; then
         COMMON_MODULE_DIR="$_mod_candidate"
         break
@@ -156,12 +156,14 @@ if [[ -n "$COMMON_MODULE_DIR" ]]; then
     # are kept as the fallback (see _setup_systemd_services).
     # shellcheck source=common/systemd-units.sh
     [[ -f "$COMMON_MODULE_DIR/systemd-units.sh" ]] && source "$COMMON_MODULE_DIR/systemd-units.sh"
-    # path-resolve.sh provides resolve_first_existing_file / _dir helpers
-    # that collapse the 5 remaining candidate-resolve loops below. Missing
-    # only on stripped bundles; those keep the inline loops via the fallback
-    # pattern (`if declare -F resolve_first_existing_file ...`).
     # shellcheck source=common/path-resolve.sh
     [[ -f "$COMMON_MODULE_DIR/path-resolve.sh" ]] && source "$COMMON_MODULE_DIR/path-resolve.sh"
+fi
+# path-resolve.sh ships with every client bundle (STAGING_COMMON_SHARED_MODULES);
+# the module lookups below depend on it.
+if ! declare -F resolve_first_existing_file >/dev/null 2>&1; then
+    echo "FATAL: scripts/common/path-resolve.sh not found (looked next to $SCRIPT_DIR)" >&2
+    exit 1
 fi
 
 echo "========================================="
@@ -211,20 +213,10 @@ if [[ "$AUTO_MODE" == true ]]; then
     # When PROGRESS_MANAGED=1, the shared library's render_progress writes
     # to the parent's PROGRESS_LOG only (tty1 is owned by firstboot.sh).
     _progress_src=""
-    if declare -F resolve_first_existing_file >/dev/null 2>&1; then
-        resolve_first_existing_file _progress_src "progress.sh" \
-            "$SCRIPT_DIR/common" \
-            "$SCRIPT_DIR/../scripts/common" \
-            "$(dirname "$0")/common" || true
-    else
-        for _progress_candidate in \
-            "$SCRIPT_DIR/common/progress.sh" \
-            "$SCRIPT_DIR/../scripts/common/progress.sh" \
-            "$(dirname "$0")/common/progress.sh"; do
-            [[ -f "$_progress_candidate" ]] && _progress_src="$_progress_candidate" && break
-        done
-        unset _progress_candidate
-    fi
+    resolve_first_existing_file _progress_src "progress.sh" \
+        "$SCRIPT_DIR/common" \
+        "$SCRIPT_DIR/../scripts/common" \
+        "$(dirname "$0")/common" || true
     if [[ -n "$_progress_src" ]]; then
         # shellcheck source=common/progress.sh
         source "$_progress_src"
@@ -311,20 +303,10 @@ CONFIG_MARKER_END="# --- SNAPCLIENT SETUP END ---"
 # ============================================
 # Source HAT detection module
 _hat_src=""
-if declare -F resolve_first_existing_file >/dev/null 2>&1; then
-    resolve_first_existing_file _hat_src "audio-hat-detect.sh" \
-        "$SCRIPT_DIR" \
-        "$SCRIPT_DIR/common" \
-        "$COMMON_DIR/scripts" || true
-else
-    for _hat_candidate in \
-        "$SCRIPT_DIR/audio-hat-detect.sh" \
-        "$SCRIPT_DIR/common/audio-hat-detect.sh" \
-        "$COMMON_DIR/scripts/audio-hat-detect.sh"; do
-        [[ -f "$_hat_candidate" ]] && _hat_src="$_hat_candidate" && break
-    done
-    unset _hat_candidate
-fi
+resolve_first_existing_file _hat_src "audio-hat-detect.sh" \
+    "$SCRIPT_DIR" \
+    "$SCRIPT_DIR/common" \
+    "$COMMON_DIR/scripts" || true
 # shellcheck source=audio-hat-detect.sh
 [[ -n "$_hat_src" ]] && source "$_hat_src"
 unset _hat_src
@@ -341,26 +323,13 @@ fi
 # Hard-fail on miss — silently generating units without the helpers
 # would produce service files missing critical ExecStartPre lines.
 _snippets_src=""
-if declare -F resolve_first_existing_file >/dev/null 2>&1; then
-    resolve_first_existing_file _snippets_src "systemd-snippets.sh" \
-        "$SCRIPT_DIR" \
-        "$SCRIPT_DIR/common" \
-        "$SCRIPT_DIR/../../../scripts/common" \
-        "$COMMON_DIR/../scripts/common" \
-        "/boot/firmware/snapmulti/common" \
-        "/boot/snapmulti/common" || true
-else
-    for _snippets_candidate in \
-        "$SCRIPT_DIR/systemd-snippets.sh" \
-        "$SCRIPT_DIR/common/systemd-snippets.sh" \
-        "$SCRIPT_DIR/../../../scripts/common/systemd-snippets.sh" \
-        "$COMMON_DIR/../scripts/common/systemd-snippets.sh" \
-        "/boot/firmware/snapmulti/common/systemd-snippets.sh" \
-        "/boot/snapmulti/common/systemd-snippets.sh"; do
-        [[ -f "$_snippets_candidate" ]] && _snippets_src="$_snippets_candidate" && break
-    done
-    unset _snippets_candidate
-fi
+resolve_first_existing_file _snippets_src "systemd-snippets.sh" \
+    "$SCRIPT_DIR" \
+    "$SCRIPT_DIR/common" \
+    "$SCRIPT_DIR/../../../scripts/common" \
+    "$COMMON_DIR/../scripts/common" \
+    "/boot/firmware/snapmulti/common" \
+    "/boot/snapmulti/common" || true
 # shellcheck source=../../../scripts/common/systemd-snippets.sh
 [[ -n "$_snippets_src" ]] && source "$_snippets_src"
 unset _snippets_src
@@ -590,20 +559,10 @@ start_progress_animation 1 0 12  # Animate during apt-get
 
 # Shared host bootstrap — packages, locale, avahi, monitoring
 _deps_src=""
-if declare -F resolve_first_existing_file >/dev/null 2>&1; then
-    resolve_first_existing_file _deps_src "install-deps.sh" \
-        "$SCRIPT_DIR/common" \
-        "$SCRIPT_DIR/../scripts/common" \
-        "$(dirname "$0")/common" || true
-else
-    for _deps_candidate in \
-        "$SCRIPT_DIR/common/install-deps.sh" \
-        "$SCRIPT_DIR/../scripts/common/install-deps.sh" \
-        "$(dirname "$0")/common/install-deps.sh"; do
-        [[ -f "$_deps_candidate" ]] && _deps_src="$_deps_candidate" && break
-    done
-    unset _deps_candidate
-fi
+resolve_first_existing_file _deps_src "install-deps.sh" \
+    "$SCRIPT_DIR/common" \
+    "$SCRIPT_DIR/../scripts/common" \
+    "$(dirname "$0")/common" || true
 # shellcheck source=common/install-deps.sh
 [[ -n "$_deps_src" ]] && source "$_deps_src"
 unset _deps_src
@@ -647,20 +606,10 @@ else
     apt-get remove -y docker.io docker-compose docker-buildx containerd runc 2>/dev/null || true
 
     _docker_src=""
-    if declare -F resolve_first_existing_file >/dev/null 2>&1; then
-        resolve_first_existing_file _docker_src "install-docker.sh" \
-            "$SCRIPT_DIR/common" \
-            "$SCRIPT_DIR/../scripts/common" \
-            "$(dirname "$0")/common" || true
-    else
-        for _docker_candidate in \
-            "$SCRIPT_DIR/common/install-docker.sh" \
-            "$SCRIPT_DIR/../scripts/common/install-docker.sh" \
-            "$(dirname "$0")/common/install-docker.sh"; do
-            [[ -f "$_docker_candidate" ]] && _docker_src="$_docker_candidate" && break
-        done
-        unset _docker_candidate
-    fi
+    resolve_first_existing_file _docker_src "install-docker.sh" \
+        "$SCRIPT_DIR/common" \
+        "$SCRIPT_DIR/../scripts/common" \
+        "$(dirname "$0")/common" || true
     # shellcheck source=common/install-docker.sh
     [[ -n "$_docker_src" ]] && source "$_docker_src"
     unset _docker_src
@@ -1729,20 +1678,10 @@ SYSDEOF
     # find driver` in /run/initramfs/overlayroot.log because kmod inside
     # initramfs cannot decompress overlay.ko.xz (liblzma is missing).
     local _hook_src=""
-    if declare -F resolve_first_existing_file >/dev/null 2>&1; then
-        resolve_first_existing_file _hook_src "snapmulti-lzma" \
-            "$COMMON_MODULE_DIR/initramfs-hooks" \
-            "/opt/snapclient/scripts/common/initramfs-hooks" \
-            "/opt/snapmulti/scripts/common/initramfs-hooks" || true
-    else
-        local _cand
-        for _cand in \
-            "$COMMON_MODULE_DIR/initramfs-hooks/snapmulti-lzma" \
-            "/opt/snapclient/scripts/common/initramfs-hooks/snapmulti-lzma" \
-            "/opt/snapmulti/scripts/common/initramfs-hooks/snapmulti-lzma"; do
-            [[ -f "$_cand" ]] && _hook_src="$_cand" && break
-        done
-    fi
+    resolve_first_existing_file _hook_src "snapmulti-lzma" \
+        "$COMMON_MODULE_DIR/initramfs-hooks" \
+        "/opt/snapclient/scripts/common/initramfs-hooks" \
+        "/opt/snapmulti/scripts/common/initramfs-hooks" || true
     # Empty _hook_src means none of the candidates resolved — the library
     # returns 0 in that path (non-fatal by design for older installs), so
     # the `||` branch would never fire. Branch on empty explicitly so the

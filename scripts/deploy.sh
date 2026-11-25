@@ -36,23 +36,8 @@ source "$SCRIPT_DIR/common/resource-detect.sh"
 source "$SCRIPT_DIR/common/pull-images.sh"
 # shellcheck source=common/systemd-snippets.sh
 source "$SCRIPT_DIR/common/systemd-snippets.sh"
-# Guarded source: custom-built trees without the helper fall through to
-# the legacy IMAGE_TAG-only path. Inline `derive_image_tag` fallback
-# below preserves today's behaviour when the file is absent.
-if [[ -f "$SCRIPT_DIR/common/release-manifest.sh" ]]; then
-    # shellcheck source=common/release-manifest.sh
-    source "$SCRIPT_DIR/common/release-manifest.sh"
-else
-    # Minimal inline shim — only derive_image_tag is consumed below.
-    derive_image_tag() {
-        local e="${1:-}" f="${2:-}"
-        e="${e#"${e%%[![:space:]]*}"}"; e="${e%"${e##*[![:space:]]}"}"
-        f="${f#"${f%%[![:space:]]*}"}"; f="${f%"${f##*[![:space:]]}"}"
-        if [[ -n "$e" ]]; then printf '%s\n' "$e"
-        elif [[ -n "$f" ]]; then printf '%s\n' "$f"
-        else printf 'latest\n'; fi
-    }
-fi
+# shellcheck source=common/release-manifest.sh
+source "$SCRIPT_DIR/common/release-manifest.sh"
 
 # Global: set by preflight_checks based on architecture
 IS_ARM=false

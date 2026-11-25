@@ -267,7 +267,7 @@ docker logs --since 1h mpd 2>&1 | grep "Output buffer is full"
 2. `docker system df` — vedi quali immagini / container / volumi stanno occupando spazio.
 3. Se un container specifico fa danni: `docker compose logs <name>` per trovare il logger sfuggito di mano, poi `docker compose up -d --force-recreate <name>`.
 
-**Se è ancora bloccato.** Sul Pi Zero 2 W, la funzione `tune_pi_zero_2w_swap_safety()` disabilita zram swap proprio per evitare che riempa l'overlay — se hai riabilitato zram manualmente, è probabilmente quello. Riflashare applica il fix.
+**Se è ancora bloccato.** Sul Pi Zero 2 W, la funzione `tune_appliance_swap_safety()` disabilita zram swap proprio per evitare che riempa l'overlay — se hai riabilitato zram manualmente, è probabilmente quello. Riflashare applica il fix.
 
 ## Un container si riavvia in loop dopo aver riattivato la modalità read-only <a id="loop-di-riavvio-dopo-read-only"></a>
 
@@ -318,7 +318,7 @@ Il problema del rilevamento HAT di solito è `otg_mode=1` o `dr_mode=host` in `c
 2. Per verifica install nativa: `systemctl status snapclient` (non `docker compose ps`, non c'è Docker).
 3. Per problemi HAT: vedi [HARDWARE.it.md — Note Pi Zero 2 W](HARDWARE.it.md#note-pi-zero-2-w).
 
-**Se è ancora bloccato.** Il Pi Zero 2 W è il device più vincolato che supportiamo. Se va in kernel-panic dopo il boot post-install: lo zram swap può aver saturato il tmpfs overlay (incidente 2026-05-11). `tune_pi_zero_2w_swap_safety()` dovrebbe mascherare zram; un reflash applica il fix.
+**Se è ancora bloccato.** Il Pi Zero 2 W è il device più vincolato che supportiamo. Se va in kernel-panic dopo il boot post-install: lo zram swap può aver saturato il tmpfs overlay (incidente 2026-05-11). `tune_appliance_swap_safety()` dovrebbe mascherare zram; un reflash applica il fix.
 
 ---
 

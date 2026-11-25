@@ -31,27 +31,6 @@ if ! declare -F log_info &>/dev/null; then
     fi
 fi
 
-# Check if a compose service image already exists locally.
-# Uses a cached service→image map (built once per pull_compose_images call).
-_image_exists() {
-    local svc="$1"
-    # Use cached map if available (set by pull_compose_images)
-    if [[ -n "${_svc_image_map:-}" ]] && [[ -f "$_svc_image_map" ]]; then
-        local image
-        image=$(grep "^${svc}=" "$_svc_image_map" 2>/dev/null | cut -d= -f2-)
-        if [[ -n "$image" ]]; then
-            docker image inspect "$image" >/dev/null 2>&1
-            return $?
-        fi
-        # Service not in cache — fall through to slow path
-    fi
-    # Fallback: query per service (slower)
-    local image
-    image=$(docker compose config --format json 2>/dev/null \
-        | SVC="$svc" python3 -c "import sys,json,os; print(json.load(sys.stdin)['services'][os.environ['SVC']]['image'])" 2>/dev/null) || return 1
-    docker image inspect "$image" >/dev/null 2>&1
-}
-
 # _pull_rate_limited LOGFILE — true when a failed `docker compose pull`
 # log shows a registry rate limit. Match the registry's actual wording
 # (Docker Hub: "toomanyrequests: You have reached your pull rate limit",
@@ -122,15 +101,7 @@ pull_compose_images() {
 
     # Always pull all services — docker compose pull is a no-op for up-to-date
     # images (layer cache), but required to pick up :latest tag updates.
-    # _image_exists is kept for diagnostics but not used as a gate.
-    local to_pull=("${services[@]}")
-
-    if [[ ${#to_pull[@]} -eq 0 ]]; then
-        "$log_fn" "No services to pull"
-        return 0
-    fi
-
-    local total=${#to_pull[@]}
+    local total=${#services[@]}
     local count=0
 
     # Temp directory for pull output.
@@ -151,7 +122,7 @@ pull_compose_images() {
 
     # Pull sequentially — parallel pulls cause IO contention on SD cards,
     # producing high iowait and slower overall throughput.
-    for svc in "${to_pull[@]}"; do
+    for svc in "${services[@]}"; do
         if [[ "$rate_limited" == "true" ]]; then break; fi
 
         count=$((count + 1))

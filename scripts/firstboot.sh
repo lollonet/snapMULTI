@@ -333,29 +333,12 @@ fi
 # IMAGE_TAG is the one legitimate operator override (pin to :dev or a
 # specific tag); when unset, derive_image_tag falls back to manifest
 # image_set automatically.
-#
-# Guarded source: a custom-built SD without the helper falls through to
-# the legacy IMAGE_TAG path (install.conf > 'latest'). The inline fallback
-# covers test rigs that stage firstboot without the common/ tree.
-SNAPMULTI_RELEASE=""
-SNAPMULTI_IMAGE_SET=""
-if [[ -f "$SNAP_BOOT/common/release-manifest.sh" ]]; then
-    # shellcheck source=common/release-manifest.sh
-    source "$SNAP_BOOT/common/release-manifest.sh"
-    parse_release_manifest "$SNAP_BOOT/release-manifest.json"
-    _explicit_image_tag=$(read_install_conf_key "$SNAP_BOOT/install.conf" IMAGE_TAG)
-    SNAPMULTI_RELEASE="$MANIFEST_RELEASE"
-    SNAPMULTI_IMAGE_SET="$MANIFEST_IMAGE_SET"
-    IMAGE_TAG=$(derive_image_tag "$_explicit_image_tag" "$SNAPMULTI_IMAGE_SET")
-    unset _explicit_image_tag
-else
-    # Inline fallback — legacy IMAGE_TAG path only.
-    if [[ -f "$SNAP_BOOT/install.conf" ]]; then
-        _legacy=$(install_conf_get IMAGE_TAG "$SNAP_BOOT/install.conf")
-        [[ -n "$_legacy" ]] && IMAGE_TAG="$_legacy"
-        unset _legacy
-    fi
-fi
+# shellcheck source=common/release-manifest.sh
+source "$SNAP_BOOT/common/release-manifest.sh"
+parse_release_manifest "$SNAP_BOOT/release-manifest.json"
+SNAPMULTI_RELEASE="$MANIFEST_RELEASE"
+SNAPMULTI_IMAGE_SET="$MANIFEST_IMAGE_SET"
+IMAGE_TAG=$(derive_image_tag "$(read_install_conf_key "$SNAP_BOOT/install.conf" IMAGE_TAG)" "$SNAPMULTI_IMAGE_SET")
 export SNAPMULTI_RELEASE SNAPMULTI_IMAGE_SET IMAGE_TAG
 
 # Install directories
@@ -611,8 +594,6 @@ fi
 # consume tmpfs upper space as /var/swap.
 if command -v tune_appliance_swap_safety &>/dev/null; then
     tune_appliance_swap_safety
-elif command -v tune_pi_zero_2w_swap_safety &>/dev/null; then
-    tune_pi_zero_2w_swap_safety
 fi
 
 # ── Module tracking ──────────────────────────────────────────────
@@ -658,7 +639,9 @@ source "$COMMON/verify-compose.sh"
 # Headless detection (for client modes) — single source of truth lives in
 # client/common/scripts/display.sh (HDMI/DSI/DPI/DP/eDP). Source it from
 # the staging copy on the SD card so firstboot agrees with setup.sh and
-# display-detect.sh on what counts as a connected display.
+# display-detect.sh on what counts as a connected display. Server-only
+# SDs carry no client tree; client installs abort at the client file
+# check below when display.sh is missing, before has_display is called.
 resolve_first_existing_file _DISPLAY_LIB "display.sh" \
     "$SNAP_BOOT/client/scripts" \
     "$CLIENT_DIR/scripts" \
@@ -666,22 +649,8 @@ resolve_first_existing_file _DISPLAY_LIB "display.sh" \
 if [[ -n "$_DISPLAY_LIB" ]]; then
     # shellcheck source=../client/common/scripts/display.sh
     source "$_DISPLAY_LIB"
-else
-    # Fallback if display.sh missing (older SD layout) — same conservative
-    # HDMI-only check that was here before; better than crashing.
-    has_display() {
-        [[ -c /dev/fb0 ]] || return 1
-        local found_status=false card
-        for card in /sys/class/drm/card*-HDMI-*/status; do
-            [[ -f "$card" ]] || continue
-            found_status=true
-            grep -q "^connected" "$card" && return 0
-        done
-        $found_status && return 1
-        return 1
-    }
 fi
-unset _DISPLAY_LIB _candidate
+unset _DISPLAY_LIB
 
 # Make future boots verbose
 CMDLINE_FILE="$(cmdline_path 2>/dev/null || true)"
@@ -1471,9 +1440,13 @@ fi
 # ══════════════════════════════════════════════════════════════════
 set_module "finalize"
 
-# Final package refresh
+# Final package refresh: a retry for an earlier upgrade that failed or
+# was skipped by a checkpoint resume. install_dependencies sets
+# APT_UPGRADE_DONE=true when its own update + dist-upgrade succeeded.
 if [[ "$SKIP_UPGRADE" == "true" ]]; then
     log_info "Skipping final package refresh (SKIP_UPGRADE=true)"
+elif [[ "${APT_UPGRADE_DONE:-false}" == "true" ]]; then
+    log_info "Skipping final package refresh (packages upgraded earlier in this run)"
 else
     log_info "Final package refresh..."
     # Wait for apt lock (reuse from install-deps module if sourced)

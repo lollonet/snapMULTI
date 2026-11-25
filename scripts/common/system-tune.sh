@@ -45,13 +45,6 @@ is_overlayroot() {
     [[ "$(findmnt -n -o FSTYPE / 2>/dev/null)" == overlay ]]
 }
 
-# Backwards-compat alias — historical name, kept so external callers
-# (operator scripts, ad-hoc debugging snippets) don't break. New code
-# should call cmdline_path() directly.
-overlayroot_cmdline_file() {
-    cmdline_path
-}
-
 # persist_overlayroot_enabled / persist_overlayroot_disabled live in
 # scripts/common/overlayroot-lifecycle.sh (SSOT for client + server).
 
@@ -255,14 +248,6 @@ tune_appliance_swap_safety() {
         warn "zram mask failed despite writable /etc; firstboot retry may resolve"
     fi
     return 0  # best-effort: never abort firstboot
-}
-
-# Backward-compatible wrapper retained for tests/docs that still refer
-# to the original Pi-Zero-specific guard. New firstboot code calls the
-# broader appliance guard for every install.
-tune_pi_zero_2w_swap_safety() {
-    is_pi_zero_2w || return 0
-    tune_appliance_swap_safety
 }
 
 # ── WiFi power save ───────────────────────────────────────────────

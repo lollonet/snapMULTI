@@ -133,18 +133,15 @@ test_apply "10.0.0.5" "192.168.1.20" "false" 0 0 "192.168.1.20" \
 eval "$(sed -n '/^_snapclient_unit_stopped()/,/^}/p' "$DISCOVER_SH")"
 eval "$(sed -n '/^_reconcile_container_env()/,/^}/p' "$DISCOVER_SH")"
 
-# docker stub: `inspect --format '{{.State...}}'` → $FAKE_STATE ("" = no
-# container); env inspect → SNAPSERVER_HOST=$FAKE_CONTAINER_HOST.
+# docker stub: `inspect --format '{{.State...}}{{range .Config.Env}}...'`
+# → $FAKE_STATE on line 1 ("" = no container), then
+# SNAPSERVER_HOST=$FAKE_CONTAINER_HOST.
 FAKE_STATE=""
 FAKE_CONTAINER_HOST=""
 docker() {
-    if [[ "$*" == *".State.Status"* ]]; then
-        [[ -n "$FAKE_STATE" ]] && echo "$FAKE_STATE"
-        [[ -n "$FAKE_STATE" ]]
-        return
-    fi
-    if [[ "$*" == *".Config.Env"* ]]; then
-        echo "SNAPSERVER_HOST=$FAKE_CONTAINER_HOST"
+    if [[ "$*" == *".State.Status"*".Config.Env"* ]]; then
+        [[ -n "$FAKE_STATE" ]] || return 1
+        printf '%s\nSNAPSERVER_HOST=%s\n' "$FAKE_STATE" "$FAKE_CONTAINER_HOST"
         return 0
     fi
     return 1
