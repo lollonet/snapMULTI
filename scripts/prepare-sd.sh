@@ -1002,6 +1002,16 @@ if [[ -f "$CMDLINE" ]] && ! grep -qF "video=HDMI-A-1:" "$CMDLINE"; then
     fi
 fi
 if [[ -f "$CMDLINE" ]]; then
+    # Memory cgroup from the very first boot, so the containers firstboot
+    # creates get their compose memory limits (deploy.sh / setup.sh refuse
+    # to create containers without it).
+    if ( cmdline_path() { printf '%s\n' "$CMDLINE"; }
+         cmdline_ensure_memory_cgroup ); then
+        echo "  Enabled the memory cgroup in cmdline.txt (container memory limits)"
+    else
+        echo "  WARNING: Failed to enable the memory cgroup in cmdline.txt — the install will stop and ask for a reboot"
+    fi
+
     # Disable Pi OS rpi-swap/zram before systemd starts. firstboot also
     # masks/stops these units, but rpi-resize-swap-file runs before
     # cloud-init; cmdline masks are the only cross-platform way to prevent
@@ -1185,7 +1195,7 @@ for f in install.conf firstboot.sh release-manifest.json \
          common/sanitize.sh common/system-tune.sh common/install-docker.sh \
          common/install-deps.sh common/setup-docker.sh common/wait-network.sh \
          common/mount-music.sh common/systemd-snippets.sh common/release-manifest.sh \
-         common/cmdline-manager.sh common/config-txt.sh common/install-profile.sh common/staging-manifest.sh \
+         common/cmdline-manager.sh common/config-txt.sh common/boot-write.sh common/install-profile.sh common/staging-manifest.sh \
          common/overlayroot-lifecycle.sh common/device-detect.sh \
          common/install-conf-mirror.sh common/systemd-units.sh common/verify-compose.sh \
          common/play-smoke-tone.sh common/auto-boot-smoke.sh \

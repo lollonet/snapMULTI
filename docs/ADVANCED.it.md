@@ -174,6 +174,8 @@ cd snapMULTI
 sudo bash scripts/deploy.sh        # interattivo: rileva hardware, scrive .env, fa pull delle immagini
 ```
 
+Su un Raspberry Pi il cui kernel gira senza il cgroup della memoria, `deploy.sh` (e il `setup.sh` del client) lo attiva in `cmdline.txt` e si ferma: riavvia, poi rilancialo. I container creati senza ignorerebbero i loro limiti di memoria. Le SD preparate con `prepare-sd` partono già con il cgroup attivo.
+
 Per controllo manuale completo:
 
 ```bash

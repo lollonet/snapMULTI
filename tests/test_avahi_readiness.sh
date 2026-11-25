@@ -136,28 +136,22 @@ assert '! echo "$server_unit" | grep -qF "\\+" && ! echo "$server_unit" | grep -
 assert 'echo "$server_unit" | grep -qE "ExecStartPost=-"' \
        'ExecStartPost is non-fatal (leading -)'
 
-# mem_limit drift recreate guard — symmetric to snapclient.service (PR #393).
-# Live evidence on pi4-test post-reflash: 7 server containers had
-# HostConfig.Memory=0 because the first compose up ran before cgroup v2
-# was active. The guard probes snapserver and force-recreates the stack
-# when limit==0. Must be non-fatal (leading -) so a missing/transient
-# docker inspect does not hold the unit in failed state.
-assert 'echo "$server_unit" | grep -qE "ExecStartPre=-.*docker inspect snapserver.*HostConfig.Memory"' \
-       'server has mem-drift force-recreate ExecStartPre (symmetric to snapclient)'
+# No mem-drift recreate guard: deploy.sh refuses to create containers
+# while the running kernel lacks the memory cgroup, so a limit-less
+# container cannot exist.
+assert '! echo "$server_unit" | grep -qE "HostConfig.Memory"' \
+       'server unit has no mem-drift force-recreate ExecStartPre'
 
-assert 'echo "$server_unit" | grep -qE "ExecStartPre=-.*if \[\[ .*mem.* == .0..*compose up -d --force-recreate"' \
-       'server mem-drift guard force-recreates when HostConfig.Memory=0'
-
-# State restore must run before the mem-drift guard because that guard can
-# start Compose via force-recreate. Restoring afterward is too late:
+# State restore must run before the explicit recreate request, which
+# starts Compose via force-recreate. Restoring afterward is too late:
 # snapserver may already have created a default server.json.
 restore_line=$(echo "$server_unit" | grep -nE "^ExecStartPre=/usr/local/sbin/restore-snapmulti-state" | head -1 | cut -d: -f1)
-mem_line=$(echo "$server_unit" | grep -nE "^ExecStartPre=-.*docker inspect snapserver.*HostConfig.Memory" | head -1 | cut -d: -f1)
-if [[ -n "$restore_line" && -n "$mem_line" && "$restore_line" -lt "$mem_line" ]]; then
-    echo "  PASS: restore-snapmulti-state runs BEFORE mem-drift force-recreate"
+recreate_line=$(echo "$server_unit" | grep -nE "^ExecStartPre=.*snapmulti-server-recreate" | head -1 | cut -d: -f1)
+if [[ -n "$restore_line" && -n "$recreate_line" && "$restore_line" -lt "$recreate_line" ]]; then
+    echo "  PASS: restore-snapmulti-state runs BEFORE the recreate request"
     pass=$((pass+1))
 else
-    echo "  FAIL: restore-snapmulti-state order wrong (restore=$restore_line, mem=$mem_line)"
+    echo "  FAIL: restore-snapmulti-state order wrong (restore=$restore_line, recreate=$recreate_line)"
     fail=$((fail+1))
 fi
 

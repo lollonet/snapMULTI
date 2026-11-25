@@ -257,6 +257,7 @@ function Assert-PreparedSdCard {
         # missing-from-repo regressions before flash.
         'common/cmdline-manager.sh',
         'common/config-txt.sh',
+        'common/boot-write.sh',
         'common/install-profile.sh',
         'common/staging-manifest.sh',
         'common/overlayroot-lifecycle.sh',
@@ -1204,6 +1205,15 @@ if (Test-Path $cmdline) {
         $content = "$content $setupVideo"
         Write-Host '  Set temporary setup resolution (800x600) in cmdline.txt'
     }
+    # Memory cgroup from the very first boot, so the containers firstboot
+    # creates get their compose memory limits. Same tokens as
+    # cmdline_ensure_memory_cgroup in scripts/common/cmdline-manager.sh.
+    $fields = @($content -split '\s+' | Where-Object { $_ -and $_ -ne 'cgroup_disable=memory' })
+    foreach ($token in @('cgroup_enable=memory', 'cgroup_memory=1')) {
+        if ($fields -notcontains $token) { $fields += $token }
+    }
+    $content = $fields -join ' '
+    Write-Host '  Enabled the memory cgroup in cmdline.txt (container memory limits)'
     # Disable Pi OS rpi-swap/zram before systemd starts. firstboot also
     # masks/stops these units, but rpi-resize-swap-file runs before
     # cloud-init; cmdline masks are the only cross-platform way to prevent

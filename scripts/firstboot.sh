@@ -1458,6 +1458,10 @@ else
     fi
 fi
 
+# Boot-partition write protocol shared by the /usr/local/bin writers
+# below (save-diagnostics, backup-mpd, backup-snapmulti-state).
+install -D -m 644 "$COMMON/boot-write.sh" /usr/local/lib/snapmulti/boot-write.sh
+
 # Diagnostic log persistence
 resolve_first_existing_file DIAG_SCRIPT "save-diagnostics.sh" \
     "$COMMON" \

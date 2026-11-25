@@ -588,8 +588,15 @@ install_docker() {
         if (( _had_cgroup == 0 )); then
             info "Enabling cgroup memory controller in $_cmdline..."
             cmdline_ensure_memory_cgroup
-            warn "Reboot required for memory limits to take effect"
         fi
+    fi
+    # Containers created without the memory controller keep
+    # HostConfig.Memory=0 for life. SD installs boot with it (prepare-sd);
+    # a manual install stops here until the reboot.
+    if ! memory_cgroup_active; then
+        error "The running kernel has no memory cgroup: Docker would ignore the container memory limits."
+        error "cmdline.txt now enables it. Reboot, then run deploy.sh again."
+        exit 1
     fi
 
     ok "Docker ready"
@@ -1256,21 +1263,6 @@ $(avahi_daemon_ready_execstartpre)
 # Explicit deploy request: apply all resource changes after state restore.
 # Keep the request on failure so a retry cannot silently retain old limits.
 ExecStartPre=/bin/sh -c 'if [ -f /run/snapmulti-server-recreate ]; then /usr/bin/docker compose up -d --force-recreate && /usr/bin/rm -f /run/snapmulti-server-recreate; fi'
-# Detect-and-recreate on mem_limit drift, symmetric to snapclient.service
-# (PR #393). The first systemd-managed compose up during firstboot runs
-# BEFORE the final
-# reboot that activates cgroup memory v2 (cmdline_ensure_memory_cgroup
-# patches cmdline.txt but takes effect only after reboot). The resulting
-# containers are therefore created without cgroup memory v2 →
-# HostConfig.Memory=0. The next boot's systemd start runs
-# plain \`compose up -d\`, which is idempotent on existing containers and
-# keeps the limit-less ones. We probe snapserver (representative of the
-# stack — they're all created together) and force-recreate the whole
-# compose project exactly once when drift is detected. Empty inspect
-# output (fresh reflash, no container yet) returns "", neither "0" nor a
-# byte count, so the recreate is skipped — ExecStart will create the
-# containers fresh with proper limits.
-$(mem_drift_recreate_execstartpre snapserver "${PROJECT_ROOT}")
 ExecStart=/usr/bin/docker compose up -d
 # Self-heal mDNS publish race: 12 s after compose up, query the local
 # avahi cache for \`_snapcast._tcp\`. If the PTR record is present but

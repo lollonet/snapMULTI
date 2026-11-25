@@ -58,6 +58,9 @@ assert_contains "$verify_block" "common/env-reader.sh" \
 # setup-zero2w.sh, and by prepare-sd.sh itself.
 assert_contains "$verify_block" "common/config-txt.sh" \
     "config-txt.sh is required"
+# Boot-partition write protocol — firstboot installs it unconditionally.
+assert_contains "$verify_block" "common/boot-write.sh" \
+    "boot-write.sh is required"
 
 # Client-mode verify list — client/scripts/common/ is a selective copy of
 # the server's scripts/common/. systemd-snippets.sh must be in BOTH places
@@ -191,6 +194,8 @@ if [[ -f "$PREPARE_SD_PS1" ]]; then
     # config.txt line edits — same 3 ps1 sites.
     assert_contains "$ps1_required_base" "common/config-txt.sh" \
         "ps1 \$requiredBase includes common/config-txt.sh"
+    assert_contains "$ps1_required_base" "common/boot-write.sh" \
+        "ps1 \$requiredBase includes common/boot-write.sh"
     assert_contains "$ps1_client_required" "client/scripts/common/config-txt.sh" \
         "ps1 client-required list includes config-txt.sh"
     assert_contains "$ps1_copy_foreach" "config-txt.sh" \

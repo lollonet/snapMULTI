@@ -143,13 +143,6 @@ if [[ -n "$COMMON_MODULE_DIR" ]]; then
     [[ -f "$COMMON_MODULE_DIR/resource-detect.sh" ]] && source "$COMMON_MODULE_DIR/resource-detect.sh"
     # shellcheck source=common/pull-images.sh
     [[ -f "$COMMON_MODULE_DIR/pull-images.sh" ]] && source "$COMMON_MODULE_DIR/pull-images.sh"
-    # cmdline-manager.sh — single owner of cmdline.txt mutations. Required
-    # by the post-install cmdline cleanup (removes video=HDMI-A-1:* and
-    # fbcon=map:9 once fb-display has taken over). Missing only on stripped
-    # client bundles; in that case the legacy inline sed call site has
-    # already been removed and the cleanup is a no-op.
-    # shellcheck source=common/cmdline-manager.sh
-    [[ -f "$COMMON_MODULE_DIR/cmdline-manager.sh" ]] && source "$COMMON_MODULE_DIR/cmdline-manager.sh"
     # systemd-units.sh provides install_systemd_unit_files BASE SRC_DIR
     # used by the snapclient-display install block below. Missing only
     # on stripped legacy bundles; in that case the inline install lines
@@ -169,6 +162,10 @@ fi
 source "$COMMON_MODULE_DIR/env-reader.sh"
 # shellcheck source=common/config-txt.sh
 source "$COMMON_MODULE_DIR/config-txt.sh"
+# cmdline-manager.sh — single owner of cmdline.txt mutations (memory
+# cgroup, post-install video= / fbcon cleanup, memory_cgroup_active).
+# shellcheck source=common/cmdline-manager.sh
+source "$COMMON_MODULE_DIR/cmdline-manager.sh"
 
 echo "========================================="
 echo "Raspberry Pi Snapclient Setup Script"
@@ -914,19 +911,13 @@ if [ -n "$BOOT_CONFIG" ]; then
     # pattern like `video=HDMI-A-1:.*` strips the entire parametric token
     # regardless of the resolution suffix (`:800x600`, `:1920M@60`, etc.).
     if [ -n "$CMDLINE" ] && grep -q "video=HDMI-A-1:800x600" "$CMDLINE"; then
-        if command -v cmdline_remove_pattern >/dev/null 2>&1; then
-            echo "Removing temporary 800x600 video parameter..."
-            cmdline_remove_pattern 'video=HDMI-A-1:[^[:space:]]*'
-            NEEDS_REBOOT=true
-            if grep -q "video=HDMI-A-1:" "$CMDLINE"; then
-                echo "WARNING: Could not fully remove video= from cmdline.txt"
-                echo "  Manually edit: $CMDLINE"
-                NEEDS_REBOOT=false
-            fi
-        else
-            echo "WARNING: cmdline-manager.sh not sourced — leaving 800x600 video="
-            echo "  param in $CMDLINE. Manual cleanup required, or re-run setup"
-            echo "  from a bundle that includes scripts/common/cmdline-manager.sh."
+        echo "Removing temporary 800x600 video parameter..."
+        cmdline_remove_pattern 'video=HDMI-A-1:[^[:space:]]*'
+        NEEDS_REBOOT=true
+        if grep -q "video=HDMI-A-1:" "$CMDLINE"; then
+            echo "WARNING: Could not fully remove video= from cmdline.txt"
+            echo "  Manually edit: $CMDLINE"
+            NEEDS_REBOOT=false
         fi
     fi
 
@@ -1036,13 +1027,8 @@ if [ -n "$BOOT_CONFIG" ]; then
     # console to nonexistent fb9). Kernel messages during boot are valuable
     # for diagnostics; fb-display overwrites fb0 once it starts.
     if [ -n "$CMDLINE" ] && grep -q "fbcon=map:9" "$CMDLINE"; then
-        if command -v cmdline_remove_token >/dev/null 2>&1; then
-            cmdline_remove_token 'fbcon=map:9'
-            echo "Removed fbcon=map:9 from cmdline.txt (boot messages now visible)"
-        else
-            echo "WARNING: cmdline-manager.sh not sourced — leaving fbcon=map:9"
-            echo "  in $CMDLINE. Manual cleanup required."
-        fi
+        cmdline_remove_token 'fbcon=map:9'
+        echo "Removed fbcon=map:9 from cmdline.txt (boot messages now visible)"
     fi
 
     # Enable cgroup memory controller for Docker resource limits.
@@ -1052,6 +1038,14 @@ if [ -n "$BOOT_CONFIG" ]; then
     if [ -n "$CMDLINE" ] && ! grep -q "cgroup_enable=memory" "$CMDLINE"; then
         cmdline_ensure_memory_cgroup
         echo "Enabled cgroup memory controller (cmdline.txt updated)"
+    fi
+    # Containers created without the memory controller keep
+    # HostConfig.Memory=0 for life. SD installs boot with it (prepare-sd);
+    # a manual install stops here until the reboot.
+    if ! memory_cgroup_active; then
+        echo "ERROR: The running kernel has no memory cgroup: Docker would ignore the container memory limits." >&2
+        echo "  cmdline.txt now enables it. Reboot, then run setup.sh again." >&2
+        exit 1
     fi
 else
     echo "ERROR: Could not find boot config (config.txt)."
@@ -1352,15 +1346,6 @@ echo ""
 progress 7 "Security hardening..."
 log_progress "Applying security settings..."
 
-# Verify cgroup memory controller is configured (set in boot settings)
-if [ -n "$CMDLINE" ] && grep -q "cgroup_enable=memory" "$CMDLINE"; then
-    echo "✓ cgroup memory controller enabled (resource limits)"
-    log_progress "cgroup memory: enabled"
-else
-    echo "⚠ cgroup memory controller not in cmdline (limits may not work)"
-    log_progress "cgroup memory: not configured"
-fi
-
 # Verify docker-compose.yml has security settings
 if grep -q "no-new-privileges" "$INSTALL_DIR/docker-compose.yml" 2>/dev/null; then
     echo "✓ Container security options configured"
@@ -1458,20 +1443,6 @@ $(docker_info_ready_execstartpre)
 # in unusual setups).
 $(avahi_daemon_ready_execstartpre)
 ExecStartPre=-/usr/local/bin/snapclient-discover
-# Detect-and-recreate on mem_limit drift: the snapclient container is
-# created during firstboot.sh BEFORE the final reboot that activates
-# cgroup memory v2 (cmdline_ensure_memory_cgroup patches cmdline.txt
-# but takes effect only after reboot). \`docker compose up -d\` on
-# second boot is idempotent → existing container kept with
-# HostConfig.Memory=0 → mem limits silently unenforced. Probe
-# the live container instead of using a sentinel file: anything under
-# /var/lib/ lives in the overlayroot tmpfs upper layer and is wiped
-# at every reboot, which would force a recreate every boot. The
-# inspect call returns "0" only when the limit is missing, the actual
-# byte count once recreated, and empty when the container does not
-# yet exist (fresh reflash) — all three cases lead to the correct
-# decision (recreate only when memory == 0).
-$(mem_drift_recreate_execstartpre snapclient "${INSTALL_DIR}")
 ExecStart=/usr/bin/docker compose up -d
 # Non-destructive stop: see scripts/deploy.sh for full rationale. In
 # short, \`compose stop\` halts the snapclient container processes
