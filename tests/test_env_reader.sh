@@ -208,6 +208,26 @@ env_get SIMPLE "$ENV_FILE" "" >/dev/null 2>&1 || _rc=$?
 assert_rc "$_rc" 0 "empty strip mode → rc 0 (normalised to default 'trim')"
 
 echo
+echo "=== env_set ==="
+
+SET_FILE="$SANDBOX/set.env"
+printf 'A=1\nB=keep\nA=2\n' > "$SET_FILE"
+env_set A 'v|w&z\q/' "$SET_FILE"
+assert_eq "$(sed -n 1p "$SET_FILE")" 'A=v|w&z\q/' "replaces the value verbatim (| & \\ / need no escaping)"
+assert_eq "$(sed -n 3p "$SET_FILE")" 'A=v|w&z\q/' "replaces every KEY= line"
+assert_eq "$(sed -n 2p "$SET_FILE")" "B=keep" "other keys untouched"
+env_set NEW "x y" "$SET_FILE"
+assert_eq "$(tail -1 "$SET_FILE")" "NEW=x y" "appends a missing key"
+env_set EMPTY_VAL "" "$SET_FILE"
+assert_eq "$(env_get EMPTY_VAL "$SET_FILE" none)" "" "empty value round-trips"
+env_set CREATED 1 "$SANDBOX/created.env"
+assert_eq "$(cat "$SANDBOX/created.env")" "CREATED=1" "creates a missing file"
+_rc=0
+env_set "bad-key" x "$SET_FILE" >/dev/null 2>&1 || _rc=$?
+assert_rc "$_rc" 1 "invalid key → rc 1"
+assert_eq "$(grep -c 'bad-key' "$SET_FILE" || true)" "0" "invalid key leaves the file untouched"
+
+echo
 echo "=== Migration pinning ==="
 # Pin that the five low-risk consumers actually wire env_get into their
 # main read path (with a guarded `if declare -F env_get` fallback for

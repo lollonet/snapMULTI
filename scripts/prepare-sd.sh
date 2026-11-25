@@ -22,6 +22,8 @@ source "$SCRIPT_DIR/common/sanitize.sh"
 
 # shellcheck source=common/cmdline-manager.sh
 source "$SCRIPT_DIR/common/cmdline-manager.sh"
+# shellcheck source=common/config-txt.sh
+source "$SCRIPT_DIR/common/config-txt.sh"
 
 # shellcheck source=common/release-manifest.sh
 source "$SCRIPT_DIR/common/release-manifest.sh"
@@ -971,20 +973,9 @@ echo "  Copied $(du -sh "$DEST" | cut -f1) to boot partition."
 # Raspberry Pi Imager sets otg_mode=1 and/or dwc2 with dr_mode=host.
 # Both force USB into host mode, which interferes with GPIO I2S/I2C
 # communication to audio HATs (PCM5122, WM8804, etc.).
-CONFIG_TXT="$BOOT/config.txt"
-if [[ -f "$CONFIG_TXT" ]]; then
-    # Comment out otg_mode=1 (anywhere in file)
-    if grep -q '^otg_mode=1' "$CONFIG_TXT"; then
-        sed -i.bak 's/^otg_mode=1/#otg_mode=1 # disabled by snapMULTI (conflicts with I2S HATs)/' "$CONFIG_TXT"
-        rm -f "${CONFIG_TXT}.bak"
-        echo "  Disabled otg_mode=1 (conflicts with I2S audio HATs)"
-    fi
-    # Strip dr_mode=host from dwc2 overlay (keep dwc2 for USB gadget support)
-    if grep -q '^dtoverlay=dwc2,dr_mode=host' "$CONFIG_TXT"; then
-        sed -i.bak 's/^dtoverlay=dwc2,dr_mode=host/dtoverlay=dwc2/' "$CONFIG_TXT"
-        rm -f "${CONFIG_TXT}.bak"
-        echo "  Removed dr_mode=host from dwc2 overlay (conflicts with I2S HATs)"
-    fi
+# dwc2 itself stays (USB gadget support); only dr_mode=host goes.
+if usb_msgs=$(config_txt_fix_usb_i2s "$BOOT/config.txt"); then
+    while IFS= read -r usb_line; do echo "  $usb_line"; done <<< "$usb_msgs"
 fi
 
 # ── Set temporary 800x600 resolution for setup TUI ────────────────
@@ -1194,7 +1185,7 @@ for f in install.conf firstboot.sh release-manifest.json \
          common/sanitize.sh common/system-tune.sh common/install-docker.sh \
          common/install-deps.sh common/setup-docker.sh common/wait-network.sh \
          common/mount-music.sh common/systemd-snippets.sh common/release-manifest.sh \
-         common/cmdline-manager.sh common/install-profile.sh common/staging-manifest.sh \
+         common/cmdline-manager.sh common/config-txt.sh common/install-profile.sh common/staging-manifest.sh \
          common/overlayroot-lifecycle.sh common/device-detect.sh \
          common/install-conf-mirror.sh common/systemd-units.sh common/verify-compose.sh \
          common/play-smoke-tone.sh common/auto-boot-smoke.sh \
@@ -1254,6 +1245,7 @@ if install_profile_needs_client_stack "$INSTALL_TYPE"; then
              client/scripts/common/install-conf-reader.sh \
              client/scripts/common/container-manifest.txt \
              client/scripts/common/env-reader.sh \
+             client/scripts/common/config-txt.sh \
              client/tidal-satellite/contrib/tidal-satellite/docker-compose.yml \
              client/tidal-satellite/scripts/tidal/tidal-relay.py \
              client/tidal-satellite/scripts/tidal/tidal-meta-bridge.sh \

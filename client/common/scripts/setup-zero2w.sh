@@ -75,6 +75,7 @@ _source_first_match() {
 }
 
 _source_first_match "unified-log.sh" || { echo "FATAL: cannot find unified-log.sh" >&2; exit 1; }
+_source_first_match "config-txt.sh" || { echo "FATAL: cannot find config-txt.sh" >&2; exit 1; }
 
 # ── Args ─────────────────────────────────────────────────────────
 # --auto is the firstboot entry mode (no-op flag, kept for symmetry
@@ -365,10 +366,8 @@ if [[ -n "$HAT_OVERLAY" ]]; then
         # emit `snd_bcm2835.enable_*` to /proc/cmdline twice (once from the
         # factory line, once from the `dtparam=audio=off` added below).
         # Audio runtime is unaffected (`audio=off` wins last anyway); this
-        # only cleans the kernel cmdline. Idempotent via grep guard.
-        if grep -qE '^dtparam=audio=on' "$BOOT_CONFIG"; then
-            sed -i 's/^dtparam=audio=on/#dtparam=audio=on  # disabled by snapMULTI (HAT installed)/' "$BOOT_CONFIG"
-        fi
+        # only cleans the kernel cmdline. Idempotent.
+        config_txt_disable "$BOOT_CONFIG" "dtparam=audio=on" "HAT installed" || true
         {
             echo ""
             echo "$MARKER_START"

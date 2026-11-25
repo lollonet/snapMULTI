@@ -54,6 +54,10 @@ assert_contains "$verify_block" "common/container-manifest.txt" \
 # inline grep|cut|tr|sed in each consumer.
 assert_contains "$verify_block" "common/env-reader.sh" \
     "env-reader.sh is required (SSOT for runtime .env reads)"
+# config.txt line edits — sourced unconditionally by setup.sh and
+# setup-zero2w.sh, and by prepare-sd.sh itself.
+assert_contains "$verify_block" "common/config-txt.sh" \
+    "config-txt.sh is required"
 
 # Client-mode verify list — client/scripts/common/ is a selective copy of
 # the server's scripts/common/. systemd-snippets.sh must be in BOTH places
@@ -76,6 +80,8 @@ assert_contains "$client_verify_block" "client/scripts/common/container-manifest
 # on both-mode hosts; client bundle must ship the helper).
 assert_contains "$client_verify_block" "client/scripts/common/env-reader.sh" \
     "client-mode verify list includes env-reader.sh"
+assert_contains "$client_verify_block" "client/scripts/common/config-txt.sh" \
+    "client-mode verify list includes config-txt.sh"
 
 # Bash selective copy loop (copy_client_files) must enumerate systemd-snippets.sh
 # alongside the other shared modules — without it the file is not copied to
@@ -181,6 +187,14 @@ if [[ -f "$PREPARE_SD_PS1" ]]; then
         "ps1 client-required list includes env-reader.sh"
     assert_contains "$ps1_copy_foreach" "env-reader.sh" \
         "ps1 selective copy foreach includes env-reader.sh"
+
+    # config.txt line edits — same 3 ps1 sites.
+    assert_contains "$ps1_required_base" "common/config-txt.sh" \
+        "ps1 \$requiredBase includes common/config-txt.sh"
+    assert_contains "$ps1_client_required" "client/scripts/common/config-txt.sh" \
+        "ps1 client-required list includes config-txt.sh"
+    assert_contains "$ps1_copy_foreach" "config-txt.sh" \
+        "ps1 selective copy foreach includes config-txt.sh"
 fi
 
 echo ""

@@ -84,7 +84,8 @@ assert_eq "$TIDAL_SATELLITE_SERVER" "nas.local" "invalid host is asked again"
 echo
 echo "=== install.conf writers ==="
 assert_in "$PREP" '^TIDAL_SATELLITE_SERVER=\$TIDAL_SATELLITE_SERVER$' "prepare-sd.sh writes TIDAL_SATELLITE_SERVER"
-assert_in "$PS1_FILE" '^TIDAL_SATELLITE_SERVER=\$TidalSatelliteServer$' "prepare-sd.ps1 writes TIDAL_SATELLITE_SERVER"
+# prepare-sd.ps1 is checked out with CRLF (.gitattributes eol=crlf).
+assert_in "$PS1_FILE" '^TIDAL_SATELLITE_SERVER=\$TidalSatelliteServer'$'\r''?$' "prepare-sd.ps1 writes TIDAL_SATELLITE_SERVER"
 assert_in "$PS1_FILE" "'client/tidal-satellite/contrib/tidal-satellite/docker-compose.yml'" "prepare-sd.ps1 verifies the staged satellite"
 assert_in "$PROJECT_DIR/install.conf.template" '^TIDAL_SATELLITE_SERVER=$' "install.conf.template documents the key"
 

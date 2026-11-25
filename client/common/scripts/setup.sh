@@ -165,6 +165,10 @@ if ! declare -F resolve_first_existing_file >/dev/null 2>&1; then
     echo "FATAL: scripts/common/path-resolve.sh not found (looked next to $SCRIPT_DIR)" >&2
     exit 1
 fi
+# shellcheck source=common/env-reader.sh
+source "$COMMON_MODULE_DIR/env-reader.sh"
+# shellcheck source=common/config-txt.sh
+source "$COMMON_MODULE_DIR/config-txt.sh"
 
 echo "========================================="
 echo "Raspberry Pi Snapclient Setup Script"
@@ -928,14 +932,9 @@ if [ -n "$BOOT_CONFIG" ]; then
 
     # Fix USB/I2S conflict: otg_mode=1 and dr_mode=host force USB into host
     # mode, which prevents GPIO I2S/I2C communication with audio HATs.
-    if grep -q '^otg_mode=1' "$BOOT_CONFIG"; then
-        sed -i 's/^otg_mode=1/#otg_mode=1 # disabled by snapclient (conflicts with I2S HATs)/' "$BOOT_CONFIG"
-        echo "[INFO] Disabled otg_mode=1 (conflicts with I2S audio HATs)"
-        NEEDS_REBOOT=true
-    fi
-    if grep -q '^dtoverlay=dwc2,dr_mode=host' "$BOOT_CONFIG"; then
-        sed -i 's/^dtoverlay=dwc2,dr_mode=host/dtoverlay=dwc2/' "$BOOT_CONFIG"
-        echo "[INFO] Removed dr_mode=host from dwc2 overlay (conflicts with I2S HATs)"
+    # prepare-sd fixes the SD card already; this covers manual installs.
+    if _usb_msgs=$(config_txt_fix_usb_i2s "$BOOT_CONFIG"); then
+        while IFS= read -r _l; do echo "[INFO] $_l"; done <<< "$_usb_msgs"
         NEEDS_REBOOT=true
     fi
 
@@ -953,9 +952,8 @@ if [ -n "$BOOT_CONFIG" ]; then
     # than necessary and harder to read in diagnostics. The grep guard
     # makes this idempotent across reruns (line is already commented on
     # second pass).
-    if [ -n "$HAT_OVERLAY" ] && [[ "$HAT_DETECTION_SOURCE" == "eeprom" || "$HAT_DETECTION_SOURCE" == "alsa" ]] \
-       && grep -qE '^dtparam=audio=on' "$BOOT_CONFIG"; then
-        sed -i 's/^dtparam=audio=on/#dtparam=audio=on  # disabled by snapMULTI (HAT installed)/' "$BOOT_CONFIG"
+    if [ -n "$HAT_OVERLAY" ] && [[ "$HAT_DETECTION_SOURCE" == "eeprom" || "$HAT_DETECTION_SOURCE" == "alsa" ]]; then
+        config_txt_disable "$BOOT_CONFIG" "dtparam=audio=on" "HAT installed" || true
     fi
 
     # Build new configuration block
@@ -1244,14 +1242,7 @@ MIXER_VALUE="${HAT_MIXER:-software}"
 
 # Update .env with all settings (idempotent - works on existing or new file)
 update_env_var() {
-    local key="$1"
-    local value="$2"
-    local file="$INSTALL_DIR/.env"
-    if grep -q "^${key}=" "$file" 2>/dev/null; then
-        sed -i "s|^${key}=.*|${key}=${value}|" "$file"
-    else
-        echo "${key}=${value}" >> "$file"
-    fi
+    env_set "$1" "$2" "$INSTALL_DIR/.env"
 }
 
 # Write SNAPSERVER_HOST: explicit IP for "both" mode, empty for autodiscovery.

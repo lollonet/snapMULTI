@@ -109,3 +109,32 @@ env_get() {
             ;;
     esac
 }
+
+# env_set KEY VALUE FILE — set KEY=VALUE in a `.env`-style file: replace
+# every `KEY=` line, or append one when there is none (a missing file is
+# created). VALUE is written verbatim, so `|`, `&`, `\` and `/` need no
+# escaping. The file is rewritten in place (same inode, same mode).
+# Invalid KEY → rc 1, file untouched.
+env_set() {
+    local key="$1" value="$2" file="$3" tmp rc=0
+    if [[ ! "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+        echo "env_set: invalid key '$key' (must match [A-Za-z_][A-Za-z0-9_]*)" >&2
+        return 1
+    fi
+    tmp=$(mktemp) || return 1
+    if [[ -f "$file" ]]; then
+        KEY="$key" VALUE="$value" awk '
+            BEGIN { k = ENVIRON["KEY"] "="; v = ENVIRON["VALUE"] }
+            index($0, k) == 1 { print k v; found = 1; next }
+            { print }
+            END { if (!found) print k v }
+        ' "$file" > "$tmp" || rc=1
+    else
+        printf '%s=%s\n' "$key" "$value" > "$tmp" || rc=1
+    fi
+    if (( rc == 0 )); then
+        cat "$tmp" > "$file" || rc=1
+    fi
+    rm -f "$tmp"
+    return "$rc"
+}

@@ -1151,14 +1151,10 @@ if is_client_install; then
         CONFIG_FILE="$CLIENT_DIR/snapclient.conf"
     fi
 
+    # shellcheck source=common/env-reader.sh
+    source "$COMMON/env-reader.sh"
     _promote_to_conf() {
-        local key="$1" value="$2" conf="$3"
-        [[ -z "$value" ]] && return 0
-        if grep -q "^${key}=" "$conf"; then
-            sed -i "s|^${key}=.*|${key}=${value}|" "$conf"
-        else
-            echo "${key}=${value}" >> "$conf"
-        fi
+        [[ -z "$2" ]] || env_set "$1" "$2" "$3"
     }
 
     if [[ -n "$CONFIG_FILE" ]]; then

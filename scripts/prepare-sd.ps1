@@ -256,6 +256,7 @@ function Assert-PreparedSdCard {
         # 'common' -Recurse` further down; this verify list catches
         # missing-from-repo regressions before flash.
         'common/cmdline-manager.sh',
+        'common/config-txt.sh',
         'common/install-profile.sh',
         'common/staging-manifest.sh',
         'common/overlayroot-lifecycle.sh',
@@ -365,6 +366,7 @@ function Assert-PreparedSdCard {
             # env_get helper SSOT -- same client-side staging requirement
             # as the manifests above.
             'client/scripts/common/env-reader.sh',
+            'client/scripts/common/config-txt.sh',
             'client/tidal-satellite/contrib/tidal-satellite/docker-compose.yml',
             'client/tidal-satellite/scripts/tidal/tidal-relay.py',
             'client/tidal-satellite/scripts/tidal/tidal-meta-bridge.sh',
@@ -871,7 +873,7 @@ function Copy-ClientFiles {
     # Shared modules from server scripts/common/
     $commonDest = Join-Path $scriptsDest 'common'
     New-Item -ItemType Directory -Path $commonDest -Force | Out-Null
-    foreach ($shared in @('install-deps.sh', 'install-docker.sh', 'system-tune.sh', 'overlayroot-lifecycle.sh', 'unified-log.sh', 'sanitize.sh', 'systemd-snippets.sh', 'path-resolve.sh', 'install-conf-reader.sh', 'container-manifest.txt', 'env-reader.sh')) {
+    foreach ($shared in @('install-deps.sh', 'install-docker.sh', 'system-tune.sh', 'overlayroot-lifecycle.sh', 'unified-log.sh', 'sanitize.sh', 'systemd-snippets.sh', 'path-resolve.sh', 'install-conf-reader.sh', 'container-manifest.txt', 'env-reader.sh', 'config-txt.sh')) {
         $sharedPath = Join-Path $ScriptDir "common\$shared"
         if (Test-Path $sharedPath) {
             Copy-Item $sharedPath -Destination $commonDest

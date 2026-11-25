@@ -214,6 +214,8 @@ STAGING_COMMON_SHARED_MODULES=(
     # The client bundle runs the smoke chain too on both-mode hosts;
     # must ship there for the helper-based read to work.
     "scripts/common/env-reader.sh"
+    # config.txt line edits — sourced by setup.sh and setup-zero2w.sh.
+    "scripts/common/config-txt.sh"
 )
 STAGING_COMMON_SHARED_MODULES_DEST="scripts/common"
 
