@@ -24,7 +24,6 @@ echo "Testing prepare-sd required file verification list..."
 verify_block=$(sed -n '/for f in install.conf/,/^done/p' "$PREPARE_SD_SH")
 
 assert_contains "$verify_block" "common/progress.sh" "progress.sh is required"
-assert_contains "$verify_block" "common/logging.sh" "logging.sh is required"
 assert_contains "$verify_block" "common/unified-log.sh" "unified-log.sh is required"
 assert_contains "$verify_block" "common/install-docker.sh" "install-docker.sh is required"
 assert_contains "$verify_block" "common/install-deps.sh" "install-deps.sh is required"

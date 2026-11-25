@@ -35,9 +35,9 @@
 # always been the de-facto value (matches what `bash -a; source file; echo
 # $X` would yield).
 #
-# Sourced by: scripts/common/play-smoke-tone.sh, scripts/smoke/check_system.sh,
-# scripts/smoke/check_mounts.sh, scripts/smoke/check_qos.sh,
-# scripts/diagnostic.sh (post v0.8.x SSOT-extraction track).
+# Sourced by: scripts/deploy.sh, scripts/device-smoke.sh (and so every
+# scripts/smoke/check_*.sh module it loads), scripts/common/play-smoke-tone.sh,
+# scripts/diagnostic.sh.
 
 # NB: `set -euo pipefail` intentionally omitted — this is a function library
 # sourced into callers that already manage their own error mode. Every error

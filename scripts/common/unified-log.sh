@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Source guard: re-sourcing must be a no-op. Callers may source this
 # multiple times (e.g. firstboot sources it directly, then sources
-# common/logging.sh which transitively re-sources unified-log.sh).
+# system-tune.sh or pull-images.sh, which source it again).
 # Without the guard, function bodies are re-evaluated each time and
 # any module-level state (LOG_SOURCE, UNIFIED_LOG) would silently
 # reset to default values.
@@ -21,10 +21,7 @@ _UNIFIED_LOG_SH_SOURCED=1
 #
 #   2. INTERACTIVE MODE (status.sh, device-smoke.sh, deploy.sh on dev host):
 #      $UNIFIED_LOG is not writable → log lines fall back to stderr with
-#      ANSI colors when stderr is a terminal. This preserves the legacy
-#      logging.sh behaviour for one-shot CLI use.
-#
-# Replaces both logging.sh and log_and_tty() from firstboot.sh.
+#      ANSI colors when stderr is a terminal, for one-shot CLI use.
 #
 # Usage:
 #   LOG_SOURCE="network"
@@ -33,8 +30,8 @@ _UNIFIED_LOG_SH_SOURCED=1
 #   log_warn "DNS not ready"
 #   log_error "Network failed after 3 minutes"
 #
-# Legacy aliases (info/ok/warn/error/step/debug) are provided for back-compat
-# with logging.sh — no caller migration required.
+# Short aliases info/ok/warn/error/step/debug are part of the API; CLI
+# scripts (deploy.sh, status.sh, device-smoke.sh) use them.
 
 # Log file destinations (can be overridden before sourcing).
 # Capture whether the caller exported UNIFIED_LOG before applying the
@@ -69,9 +66,7 @@ fi
 
 # Stderr fallback colours — applied only when stderr is a real terminal
 # (interactive CLI). Under cloud-init/systemd, stderr goes to the journal
-# and we emit plain text. Mirrors the colour scheme of the legacy
-# logging.sh so interactive scripts (status.sh, device-smoke.sh) keep
-# their familiar look.
+# and we emit plain text.
 if [[ -t 2 ]]; then
     _LOG_RED=$'\033[0;31m'
     _LOG_GREEN=$'\033[0;32m'
@@ -115,8 +110,7 @@ log_msg() {
             WARN)  { echo "[WARN]  [$source] $msg" > "$PROGRESS_TTY"; } 2>/dev/null || true ;;
         esac
     else
-        # Interactive fallback: coloured stderr. Matches the format of the
-        # legacy logging.sh so existing CLI scripts look unchanged.
+        # Interactive fallback: coloured stderr.
         case "$level" in
             INFO)  echo -e "${_LOG_BLUE}[INFO]${_LOG_NC} $msg"   >&2 ;;
             OK)    echo -e "${_LOG_GREEN}[OK]${_LOG_NC} $msg"    >&2 ;;
@@ -134,13 +128,13 @@ log_warn()  { log_msg WARN  "$LOG_SOURCE" "$*"; }
 log_error() { log_msg ERROR "$LOG_SOURCE" "$*"; }
 log_ok()    { log_msg OK    "$LOG_SOURCE" "$*"; }
 
-# Backward compatibility with logging.sh — full API parity.
+# Short aliases used by the CLI scripts.
 info()  { log_info "$@"; }
 ok()    { log_ok "$@"; }
 warn()  { log_warn "$@"; }
 error() { log_error "$@"; }
 debug() {
-    # Match the legacy logging.sh contract: emit ONLY when DEBUG=1.
+    # Emit ONLY when DEBUG=1.
     # The interactive branch of log_msg already guards DEBUG, but the
     # install-chain branch writes every level unconditionally — without
     # the guard here, debug() would flood both the install log file

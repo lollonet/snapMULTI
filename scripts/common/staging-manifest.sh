@@ -189,7 +189,6 @@ STAGING_COMMON_SHARED_MODULES=(
     "scripts/common/system-tune.sh"
     "scripts/common/overlayroot-lifecycle.sh"
     "scripts/common/unified-log.sh"
-    "scripts/common/logging.sh"
     "scripts/common/sanitize.sh"
     "scripts/common/systemd-snippets.sh"
     # v0.8 PR9 — setup.sh sources path-resolve.sh from

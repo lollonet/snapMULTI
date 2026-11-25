@@ -19,10 +19,10 @@ if [[ -n "${UNIFIED_LOG:-}" ]]; then
     export UNIFIED_LOG="/dev/null"
 fi
 
-# shellcheck source=common/logging.sh
-source "$SCRIPT_DIR/common/logging.sh"
+# shellcheck source=common/unified-log.sh
+source "$SCRIPT_DIR/common/unified-log.sh"
 
-# unified-log.sh (transitively sourced by logging.sh) already defines
+# unified-log.sh already defines
 # log_info / log_warn / log_error / log_ok plus the info / warn / error
 # back-compat aliases. The source guard in unified-log.sh makes the
 # re-source attempted by pull-images.sh a no-op, so no manual wrappers
@@ -38,6 +38,8 @@ source "$SCRIPT_DIR/common/pull-images.sh"
 source "$SCRIPT_DIR/common/systemd-snippets.sh"
 # shellcheck source=common/release-manifest.sh
 source "$SCRIPT_DIR/common/release-manifest.sh"
+# shellcheck source=common/env-reader.sh
+source "$SCRIPT_DIR/common/env-reader.sh"
 
 # Global: set by preflight_checks based on architecture
 IS_ARM=false
@@ -1112,7 +1114,8 @@ verify_services() {
     # healthcheck/stability grace window instead of failing seconds before the
     # next successful health probe.
     local start_period
-    start_period=$(grep '^MPD_START_PERIOD=' "$ENV_FILE" 2>/dev/null | cut -d= -f2 | tr -d 's')
+    start_period=$(env_get MPD_START_PERIOD "$ENV_FILE" trim)
+    start_period=${start_period//s/}
     start_period=${start_period:-30}
     local wait_seconds=15
     local floor_seconds=180
@@ -1189,8 +1192,8 @@ install_systemd_service() {
     local music_path_from_env=""
     local music_source_from_env=""
     if [[ -f "$ENV_FILE" ]]; then
-        music_path_from_env=$(grep -m1 '^MUSIC_PATH=' "$ENV_FILE" 2>/dev/null | cut -d= -f2- | tr -d '"' || true)
-        music_source_from_env=$(grep -m1 '^MUSIC_SOURCE=' "$ENV_FILE" 2>/dev/null | cut -d= -f2- | tr -d '"' || true)
+        music_path_from_env=$(env_get MUSIC_PATH "$ENV_FILE" trim)
+        music_source_from_env=$(env_get MUSIC_SOURCE "$ENV_FILE" trim)
     fi
     if [[ -n "$music_path_from_env" ]] \
        && [[ "$music_path_from_env" != "${PROJECT_ROOT}"* ]]; then

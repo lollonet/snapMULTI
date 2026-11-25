@@ -13,7 +13,7 @@
 
 # Source logger if not already available
 if ! declare -F log_info &>/dev/null; then
-    # Check if deploy.sh-style logging.sh functions are already defined
+    # Check if deploy.sh-style unified-log.sh functions are already defined
     if declare -F info &>/dev/null && declare -F warn &>/dev/null; then
         # deploy.sh context: create log_* wrappers to preserve stderr output
         log_info()  { info "$@"; }

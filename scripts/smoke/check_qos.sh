@@ -17,16 +17,9 @@
 
 # shellcheck disable=SC2154
 
-# Source the env_get helper for the SNAPSERVER_RPC_PORT .env read below.
-# Guarded so re-sourcing across smoke modules is idempotent.
-if ! declare -F env_get >/dev/null 2>&1; then
-    _CQ_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-    if [[ -f "$_CQ_DIR/../common/env-reader.sh" ]]; then
-        # shellcheck source=../common/env-reader.sh
-        source "$_CQ_DIR/../common/env-reader.sh"
-    fi
-    unset _CQ_DIR
-fi
+# env_get for the SNAPSERVER_RPC_PORT .env read below.
+# shellcheck source=../common/env-reader.sh
+declare -F env_get >/dev/null 2>&1 || source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../common/env-reader.sh"
 
 # The DSCP rules are applied by the NetworkManager dispatcher hook only on
 # the first NM up/dhcp event, which lands ~60-120s after boot. A smoke run
@@ -88,13 +81,7 @@ check_qos() {
     rpc_port=1705
     if [[ -f "$server_env" ]]; then
         local override
-        # env_get strip=trim matches the pre-helper quote-and-trailing-
-        # space strip behaviour. Inline fallback for stripped bundles.
-        if declare -F env_get >/dev/null 2>&1; then
-            override=$(env_get SNAPSERVER_RPC_PORT "$server_env" trim)
-        else
-            override=$(grep '^SNAPSERVER_RPC_PORT=' "$server_env" 2>/dev/null | cut -d= -f2- | tr -d '"' | sed 's/[[:space:]]*$//' || true)
-        fi
+        override=$(env_get SNAPSERVER_RPC_PORT "$server_env" trim)
         [[ -n "$override" ]] && rpc_port="$override"
     fi
 

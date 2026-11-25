@@ -14,8 +14,10 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=common/logging.sh
-source "$SCRIPT_DIR/common/logging.sh"
+# shellcheck source=common/unified-log.sh
+source "$SCRIPT_DIR/common/unified-log.sh"
+# shellcheck source=common/env-reader.sh
+source "$SCRIPT_DIR/common/env-reader.sh"
 
 # Modular check files — sourced after the helper functions are defined
 # (see "Source modular checks" block further down). Each module exposes
@@ -239,8 +241,8 @@ fail_check() {
     fi
 }
 
-# Override info/warn from logging.sh in JSON mode so they too end up
-# in the structured output. We have to do this AFTER `source logging.sh`
+# Override info/warn from unified-log.sh in JSON mode so they too end up
+# in the structured output. We have to do this AFTER `source unified-log.sh`
 # at the top of the file — the override happens here, well after that.
 if [[ "$JSON_OUTPUT" == "true" ]]; then
     # shellcheck disable=SC2317  # called via dispatch table when JSON_OUTPUT
@@ -809,8 +811,7 @@ if [[ "$MODE" == "client" || "$MODE" == "both" ]]; then
     # but the kernel exposes another).
     _client_env="${CLIENT_DIR:-/opt/snapclient}/.env"
     if [[ -f "$_client_env" ]]; then
-        # `|| true`: pipefail + set -e would kill the script on grep no-match
-        _soundcard=$(grep '^SOUNDCARD=' "$_client_env" 2>/dev/null | cut -d= -f2- || true)
+        _soundcard=$(env_get SOUNDCARD "$_client_env" none)
         # Two paths to derive the expected ALSA card name:
         #  (a) SOUNDCARD=hw:CARD=NAME,DEV=0           — headless client with HAT (PR #282)
         #  (b) SOUNDCARD=default + /etc/asound.conf   — display+HAT setup; routing
@@ -924,13 +925,10 @@ fi
 if [[ "$MODE" == "server" || "$MODE" == "both" ]]; then
     _server_env="${SERVER_DIR:-/opt/snapmulti}/.env"
     if [[ -f "$_server_env" ]]; then
-        # `|| true`: pipefail + set -e would kill the script when the key
-        # is not present (servers without an explicit MUSIC_SOURCE).
-        # Use `sed 's/[[:space:]]*$//'` instead of `tr -d '[:space:]'` —
-        # the latter would also strip INTERNAL spaces from a path like
-        # `/media/my music`, breaking the subsequent `[[ -d ... ]]` test.
-        _music_source=$(grep '^MUSIC_SOURCE=' "$_server_env" 2>/dev/null | cut -d= -f2 | sed 's/[[:space:]]*$//' || true)
-        _music_path=$(grep '^MUSIC_PATH=' "$_server_env" 2>/dev/null | cut -d= -f2 | sed 's/[[:space:]]*$//' || true)
+        # trim, not all: `all` would also strip internal spaces from a
+        # path like `/media/my music` and break the `[[ -d ... ]]` test.
+        _music_source=$(env_get MUSIC_SOURCE "$_server_env" trim)
+        _music_path=$(env_get MUSIC_PATH "$_server_env" trim)
         _music_path="${_music_path:-/media/music}"
         case "$_music_source" in
             nfs|smb|network)

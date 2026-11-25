@@ -1190,7 +1190,7 @@ echo "--- snapMULTI files ---"
 # module firstboot.sh sources unconditionally (a missing one aborts the
 # install under set -e before the TUI is up).
 for f in install.conf firstboot.sh release-manifest.json \
-         common/progress.sh common/logging.sh common/unified-log.sh \
+         common/progress.sh common/unified-log.sh \
          common/sanitize.sh common/system-tune.sh common/install-docker.sh \
          common/install-deps.sh common/setup-docker.sh common/wait-network.sh \
          common/mount-music.sh common/systemd-snippets.sh common/release-manifest.sh \
@@ -1248,7 +1248,6 @@ if install_profile_needs_client_stack "$INSTALL_TYPE"; then
              client/scripts/common/system-tune.sh \
              client/scripts/common/overlayroot-lifecycle.sh \
              client/scripts/common/unified-log.sh \
-             client/scripts/common/logging.sh \
              client/scripts/common/sanitize.sh \
              client/scripts/common/systemd-snippets.sh \
              client/scripts/common/path-resolve.sh \

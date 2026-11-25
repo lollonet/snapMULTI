@@ -28,6 +28,10 @@ if (( BASH_VERSINFO[0] < 4 )); then
     return 0 2>/dev/null || exit 0
 fi
 
+# env_get for the .env reads below (device-smoke.sh has usually sourced it).
+# shellcheck source=../common/env-reader.sh
+declare -F env_get >/dev/null 2>&1 || source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../common/env-reader.sh"
+
 # HAT name → list of kernel-module name prefixes that MUST appear in
 # `lsmod` output. Add entries when a new HAT is supported. The lookup
 # at line 78 uses `grep -qF` (fixed-string substring match), so
@@ -58,7 +62,7 @@ check_audio_modules() {
     for conf in "${SERVER_DIR:-/opt/snapmulti}/.env" "${CLIENT_DIR:-/opt/snapclient}/.env"; do
         if [[ -f "$conf" ]]; then
             local probe
-            probe=$(grep '^HAT_CONFIG=' "$conf" 2>/dev/null | cut -d= -f2- | tr -d '"' | sed 's/[[:space:]]*$//' || true)
+            probe=$(env_get HAT_CONFIG "$conf" trim)
             [[ -n "$probe" ]] && { hat_config="$probe"; break; }
         fi
     done

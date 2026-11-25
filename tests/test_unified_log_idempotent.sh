@@ -7,9 +7,9 @@
 # resetting module-level state.
 #
 # Why this matters: firstboot.sh sources unified-log.sh directly. Some
-# downstream scripts also source common/logging.sh, which is a shim
-# that transitively re-sources unified-log.sh. Without the guard, the
-# second source would silently reset LOG_SOURCE back to "unknown",
+# downstream modules (system-tune.sh, pull-images.sh) source it again.
+# Without the guard, the second source would silently reset LOG_SOURCE
+# back to "unknown",
 # breaking the per-module log prefix.
 
 set -euo pipefail
@@ -77,27 +77,6 @@ fn_count=$(
 )
 # Expect at least 6: log_info log_warn log_error + back-compat aliases info/warn/error
 assert_eq "$(( fn_count >= 6 ? 1 : 0 ))" "1" "logging functions defined (>=6 found: $fn_count)"
-
-echo
-echo "=== logging.sh shim transitively re-sources without error ==="
-SHIM="$SCRIPT_DIR/../scripts/common/logging.sh"
-if [[ -f "$SHIM" ]]; then
-    if (
-        set -e
-        # shellcheck source=../scripts/common/unified-log.sh
-        source "$UL"
-        # shellcheck source=../scripts/common/logging.sh
-        source "$SHIM"
-    ) 2>/dev/null; then
-        echo "  PASS: unified-log.sh + logging.sh chained source succeeds"
-        pass=$((pass + 1))
-    else
-        echo "  FAIL: chained source returned non-zero"
-        fail=$((fail + 1))
-    fi
-else
-    echo "  SKIP: logging.sh shim not present"
-fi
 
 echo
 echo "Results: $pass passed, $fail failed"

@@ -239,7 +239,6 @@ function Assert-PreparedSdCard {
         'firstboot.sh',
         'release-manifest.json',
         'common/progress.sh',
-        'common/logging.sh',
         'common/unified-log.sh',
         'common/sanitize.sh',
         'common/system-tune.sh',
@@ -346,7 +345,6 @@ function Assert-PreparedSdCard {
             'client/scripts/common/install-docker.sh',
             'client/scripts/common/system-tune.sh',
             'client/scripts/common/unified-log.sh',
-            'client/scripts/common/logging.sh',
             'client/scripts/common/sanitize.sh',
             'client/scripts/common/systemd-snippets.sh',
             # v0.8: overlayroot-lifecycle.sh is sourced by client's
@@ -873,7 +871,7 @@ function Copy-ClientFiles {
     # Shared modules from server scripts/common/
     $commonDest = Join-Path $scriptsDest 'common'
     New-Item -ItemType Directory -Path $commonDest -Force | Out-Null
-    foreach ($shared in @('install-deps.sh', 'install-docker.sh', 'system-tune.sh', 'overlayroot-lifecycle.sh', 'unified-log.sh', 'logging.sh', 'sanitize.sh', 'systemd-snippets.sh', 'path-resolve.sh', 'install-conf-reader.sh', 'container-manifest.txt', 'env-reader.sh')) {
+    foreach ($shared in @('install-deps.sh', 'install-docker.sh', 'system-tune.sh', 'overlayroot-lifecycle.sh', 'unified-log.sh', 'sanitize.sh', 'systemd-snippets.sh', 'path-resolve.sh', 'install-conf-reader.sh', 'container-manifest.txt', 'env-reader.sh')) {
         $sharedPath = Join-Path $ScriptDir "common\$shared"
         if (Test-Path $sharedPath) {
             Copy-Item $sharedPath -Destination $commonDest

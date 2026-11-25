@@ -36,7 +36,7 @@ CLIENT_ID="snapclient-$(hostname)"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Handle --help before sourcing anything: callable from any context,
-# no root required, no dependencies on logging.sh.
+# no root required, no dependencies on unified-log.sh.
 for _arg in "$@"; do
     case "$_arg" in
         --help|-h)
@@ -74,7 +74,7 @@ _source_first_match() {
     return 1
 }
 
-_source_first_match "logging.sh" || { echo "FATAL: cannot find logging.sh" >&2; exit 1; }
+_source_first_match "unified-log.sh" || { echo "FATAL: cannot find unified-log.sh" >&2; exit 1; }
 
 # ── Args ─────────────────────────────────────────────────────────
 # --auto is the firstboot entry mode (no-op flag, kept for symmetry
