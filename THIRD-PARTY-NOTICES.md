@@ -108,7 +108,7 @@ recipe.
   <https://www.alpinelinux.org/> for details
 - **Debian** Bookworm (host OS for Pi installs, also base for tidal upstream
   image) — see <https://www.debian.org/legal/licenses/>
-- **Python 3.14** (metadata-service base image) — PSF License, see
+- **Python 3.15** (metadata-service base image) — PSF License, see
   <https://docs.python.org/3/license.html>
 - **Node.js 24 / Alpine** (snapweb build stage, image discarded after build) —
   MIT

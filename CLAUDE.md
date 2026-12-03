@@ -140,7 +140,7 @@ snapMULTI/
   Dockerfile.snapserver      # Snapserver + Snapweb (from badaix/snapcast, multi-stage)
   Dockerfile.shairport-sync  # AirPlay receiver (pipe output)
   Dockerfile.mpd             # MPD + ffmpeg (Alpine)
-  Dockerfile.metadata        # Metadata service (Python 3.14, aiohttp + websockets)
+  Dockerfile.metadata        # Metadata service (Python 3.15, aiohttp + websockets)
   Dockerfile.tidal           # Tidal Connect (extends edgecrush3r base with ALSA plugins)
   docker-compose.yml         # 7 service definitions (6 core + tidal [ARM]), host networking
   .env.example               # Environment template
