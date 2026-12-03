@@ -10,9 +10,10 @@ on:
 
 jobs:
   scan:
-    runs-on: snapcast-runner
+    runs-on: ubuntu-latest
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     permissions:
+      contents: read
       security-events: write
     strategy:
       fail-fast: false
@@ -66,9 +67,10 @@ jobs:
           category: '${{ matrix.image }}'
 
   scan-upstream:
-    runs-on: snapcast-runner
+    runs-on: ubuntu-latest
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     permissions:
+      contents: read
       security-events: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -83,7 +85,7 @@ jobs:
           echo "image=$image" >> "$GITHUB_OUTPUT"
 
       - name: Scan go-librespot (Spotify Connect)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0 # v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: '${{ steps.runtime-image.outputs.image }}'
           format: 'sarif'
