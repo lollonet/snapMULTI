@@ -17,11 +17,14 @@
 #      back ro only if it was ro before. During firstboot it is rw on
 #      purpose (raspi-config, cmdline patches) and must stay rw.
 #
-# On lock timeout or a failed remount the helpers log through `logger -t
-# TAG` and return 1; callers exit 0 so the next timer tick retries.
+# On lock timeout, an unreadable mount state or a failed remount the
+# helpers log through `logger -t TAG` and return 1; callers exit 0 so the
+# next timer tick retries. An unreadable state is never taken for rw: the
+# restore step would then leave a ro partition rw.
 #
-# Installed by firstboot.sh to /usr/local/lib/snapmulti/boot-write.sh;
-# the writers, installed alone in /usr/local/bin, source it from there.
+# Installed by firstboot.sh and deploy.sh to
+# /usr/local/lib/snapmulti/boot-write.sh; the writers, installed alone in
+# /usr/local/bin, source it from there.
 #
 # Env: BOOT (default /boot/firmware, else /boot); SNAPMULTI_BOOT_LOCK
 # relocates the lock for the test suite.
@@ -36,9 +39,16 @@ if [[ -z "${BOOT:-}" ]]; then
     fi
 fi
 BOOT_WAS_RO=false
+_BOOT_WRITE_TAG=boot-write
 
-_boot_is_ro() {
-    findmnt -n -o OPTIONS "$BOOT" 2>/dev/null | tr ',' '\n' | grep -qx ro
+# Mount options of the filesystem holding $BOOT (-T: also when $BOOT is a
+# plain directory, as on a non-Pi host). Empty when findmnt cannot tell.
+_boot_mount_opts() {
+    findmnt -n -o OPTIONS -T "$BOOT" 2>/dev/null
+}
+
+_opts_ro() {
+    printf '%s\n' "$1" | tr ',' '\n' | grep -qx ro
 }
 
 boot_write_lock() {
@@ -51,19 +61,30 @@ boot_write_lock() {
 }
 
 boot_write_rw() {
-    local tag="$1" mount_err
-    if _boot_is_ro; then
-        BOOT_WAS_RO=true
+    local tag="$1" opts mount_err
+    _BOOT_WRITE_TAG="$tag"
+    opts=$(_boot_mount_opts)
+    if [[ -z "$opts" ]]; then
+        logger -t "$tag" "skipped: cannot read the mount state of $BOOT — next run retries"
+        return 1
     fi
+    if ! _opts_ro "$opts"; then
+        return 0
+    fi
+    BOOT_WAS_RO=true
     mount_err=$(mount -o remount,rw "$BOOT" 2>&1 || true)
-    if _boot_is_ro; then
+    opts=$(_boot_mount_opts)
+    if [[ -z "$opts" ]] || _opts_ro "$opts"; then
         logger -t "$tag" "skipped: $BOOT failed to remount rw (mount err: ${mount_err:-none}) — next run retries"
         return 1
     fi
 }
 
 boot_write_restore() {
+    local mount_err
     if [[ "$BOOT_WAS_RO" == "true" ]]; then
-        mount -o remount,ro "$BOOT" 2>/dev/null || true
+        if ! mount_err=$(mount -o remount,ro "$BOOT" 2>&1); then
+            logger -t "$_BOOT_WRITE_TAG" "warning: $BOOT left rw (remount ro failed: ${mount_err:-no message})"
+        fi
     fi
 }

@@ -577,17 +577,19 @@ install_docker() {
 
     # Enable cgroup memory controller for Docker resource limits on Pi.
     # Without this, deploy.resources.limits.memory in docker-compose.yml is
-    # ignored. The helper is idempotent (grep-before-sed); detect whether
-    # we actually mutated cmdline.txt by checking presence pre- and
-    # post-call so we don't emit the "reboot required" warn on re-runs.
-    local _cmdline _had_cgroup
+    # ignored. The helper is idempotent and always runs: a cmdline.txt
+    # that already has `cgroup_enable=memory` can still carry
+    # `cgroup_disable=memory` or lack `cgroup_memory=1`.
+    local _cmdline _cmdline_before
     _cmdline=$(cmdline_path 2>/dev/null || true)
     if [[ -n "$_cmdline" ]]; then
-        _had_cgroup=0
-        grep -q "cgroup_enable=memory" "$_cmdline" 2>/dev/null && _had_cgroup=1
-        if (( _had_cgroup == 0 )); then
-            info "Enabling cgroup memory controller in $_cmdline..."
-            cmdline_ensure_memory_cgroup
+        _cmdline_before=$(cat "$_cmdline")
+        if ! cmdline_ensure_memory_cgroup; then
+            error "Could not enable the cgroup memory controller in $_cmdline"
+            exit 1
+        fi
+        if [[ "$(cat "$_cmdline")" != "$_cmdline_before" ]]; then
+            info "Enabled cgroup memory controller in $_cmdline"
         fi
     fi
     # Containers created without the memory controller keep
@@ -595,7 +597,11 @@ install_docker() {
     # a manual install stops here until the reboot.
     if ! memory_cgroup_active; then
         error "The running kernel has no memory cgroup: Docker would ignore the container memory limits."
-        error "cmdline.txt now enables it. Reboot, then run deploy.sh again."
+        if [[ -n "$_cmdline" ]]; then
+            error "$_cmdline enables it. Reboot, then run deploy.sh again."
+        else
+            error "Enable the memory controller on the kernel command line, reboot, then run deploy.sh again."
+        fi
         exit 1
     fi
 
@@ -1370,11 +1376,18 @@ install_snapmulti_state_restore() {
         warn "backup-snapmulti-state.sh not staged — state changes will NOT be backed up to boot partition"
         return 0
     fi
+    local bk_dir
+    bk_dir="$(dirname "$backup_src")"
+    # The backup script sources the boot-partition write protocol from
+    # /usr/local/lib/snapmulti; install it before the units can fire.
+    if [[ ! -f "$bk_dir/boot-write.sh" ]]; then
+        error "boot-write.sh missing next to $backup_src — the state backup cannot run without it"
+        exit 1
+    fi
+    install -D -m 0644 "$bk_dir/boot-write.sh" /usr/local/lib/snapmulti/boot-write.sh
     install -m 0755 "$backup_src" "$backup_dst"
     ok "Installed $backup_dst"
 
-    local bk_dir
-    bk_dir="$(dirname "$backup_src")"
     if [[ -f "$bk_dir/snapmulti-state-backup.service" && \
           -f "$bk_dir/snapmulti-state-backup.path" && \
           -f "$bk_dir/snapmulti-state-backup.timer" ]]; then

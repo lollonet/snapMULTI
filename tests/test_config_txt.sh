@@ -7,7 +7,8 @@
 # - config_txt_replace rewrites a line prefix only
 # - config_txt_fix_usb_i2s undoes the Imager USB host-mode defaults and
 #   reports each change
-# - a missing file is rc 1, not an error; inode and mode are kept
+# - a missing file is rc 1, not an error; the mode is kept
+# - a failed write is rc 2 and leaves the file and its directory as they were
 
 set -euo pipefail
 
@@ -48,14 +49,12 @@ echo
 echo "=== config_txt_fix_usb_i2s ==="
 printf 'otg_mode=1\ndtoverlay=dwc2,dr_mode=host\narm_64bit=1\n' > "$CFG"
 chmod 640 "$CFG"
-inode_before=$(ls -i "$CFG" | awk '{print $1}')
 msgs=$(config_txt_fix_usb_i2s "$CFG") && rc=0 || rc=$?
 assert_eq "$rc" "0" "rc 0 when the file changed"
 assert_eq "$(printf '%s\n' "$msgs" | wc -l | tr -d ' ')" "2" "one message per change"
 assert_eq "$(sed -n 1p "$CFG")" "#otg_mode=1 # disabled by snapMULTI (conflicts with I2S HATs)" "otg_mode=1 disabled"
 assert_eq "$(sed -n 2p "$CFG")" "dtoverlay=dwc2" "dr_mode=host removed, dwc2 kept"
 assert_eq "$(sed -n 3p "$CFG")" "arm_64bit=1" "unrelated line kept"
-assert_eq "$(ls -i "$CFG" | awk '{print $1}')" "$inode_before" "rewritten in place (same inode)"
 assert_eq "$(ls -l "$CFG" | cut -c1-10)" "-rw-r-----" "mode kept"
 msgs=$(config_txt_fix_usb_i2s "$CFG") && rc=0 || rc=$?
 assert_eq "$rc" "1" "second run: rc 1"
@@ -66,6 +65,20 @@ echo "=== missing file ==="
 rc=0; config_txt_disable "$TMP/none.txt" "otg_mode=1" "x" || rc=$?
 assert_eq "$rc" "1" "missing file → rc 1"
 [[ ! -e "$TMP/none.txt" ]] && ok "missing file not created" || ko "missing file was created"
+
+echo
+echo "=== failed write ==="
+printf 'otg_mode=1\ndtoverlay=dwc2,dr_mode=host\n' > "$CFG"
+before=$(cat "$CFG")
+mv() { return 1; }
+rc=0; config_txt_disable "$CFG" "otg_mode=1" "x" || rc=$?
+assert_eq "$rc" "2" "failed rename → rc 2"
+msgs=$(config_txt_fix_usb_i2s "$CFG") && rc=0 || rc=$?
+assert_eq "$rc" "2" "config_txt_fix_usb_i2s reports a failed write (rc 2)"
+assert_eq "$msgs" "" "no change announced when nothing was written"
+unset -f mv
+assert_eq "$(cat "$CFG")" "$before" "file content untouched"
+assert_eq "$(ls "$TMP" | wc -l | tr -d ' ')" "1" "no temp file left behind"
 
 echo
 echo "Results: $pass passed, $fail failed"

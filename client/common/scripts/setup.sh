@@ -924,9 +924,15 @@ if [ -n "$BOOT_CONFIG" ]; then
     # Fix USB/I2S conflict: otg_mode=1 and dr_mode=host force USB into host
     # mode, which prevents GPIO I2S/I2C communication with audio HATs.
     # prepare-sd fixes the SD card already; this covers manual installs.
-    if _usb_msgs=$(config_txt_fix_usb_i2s "$BOOT_CONFIG"); then
+    _usb_rc=0
+    _usb_msgs=$(config_txt_fix_usb_i2s "$BOOT_CONFIG") || _usb_rc=$?
+    if [[ -n "$_usb_msgs" ]]; then
         while IFS= read -r _l; do echo "[INFO] $_l"; done <<< "$_usb_msgs"
         NEEDS_REBOOT=true
+    fi
+    if (( _usb_rc == 2 )); then
+        echo "ERROR: could not write $BOOT_CONFIG (boot partition full or read-only?)" >&2
+        exit 1
     fi
 
     # Extract display width from resolution (default to 0 for autodiscovery mode)
@@ -1033,20 +1039,37 @@ if [ -n "$BOOT_CONFIG" ]; then
 
     # Enable cgroup memory controller for Docker resource limits.
     # Required for cgroups v2 on newer kernels (Bookworm+/Trixie). The
-    # helper is idempotent; emit the "Enabled" log only when we actually
-    # mutated cmdline.txt.
-    if [ -n "$CMDLINE" ] && ! grep -q "cgroup_enable=memory" "$CMDLINE"; then
-        cmdline_ensure_memory_cgroup
-        echo "Enabled cgroup memory controller (cmdline.txt updated)"
+    # helper is idempotent and always runs: a cmdline.txt that already has
+    # `cgroup_enable=memory` can still carry `cgroup_disable=memory` or
+    # lack `cgroup_memory=1`.
+    if [ -n "$CMDLINE" ]; then
+        _cmdline_before=$(cat "$CMDLINE")
+        if ! cmdline_ensure_memory_cgroup; then
+            echo "ERROR: Could not enable the cgroup memory controller in $CMDLINE" >&2
+            exit 1
+        fi
+        if [[ "$(cat "$CMDLINE")" != "$_cmdline_before" ]]; then
+            echo "Enabled cgroup memory controller (cmdline.txt updated)"
+        fi
     fi
     # Containers created without the memory controller keep
     # HostConfig.Memory=0 for life. SD installs boot with it (prepare-sd);
     # a manual install stops here until the reboot.
     if ! memory_cgroup_active; then
         echo "ERROR: The running kernel has no memory cgroup: Docker would ignore the container memory limits." >&2
-        echo "  cmdline.txt now enables it. Reboot, then run setup.sh again." >&2
+        echo "  cmdline.txt enables it. Reboot, then run setup.sh again." >&2
         exit 1
     fi
+    # A re-run on a Pi installed before the controller was on: `compose up`
+    # keeps a container whose config did not change, limit or not. Every
+    # service in the client compose file has a limit, so Memory=0 marks a
+    # container to drop; snapclient.service recreates it with the limit.
+    for _c in snapclient audio-visualizer fb-display; do
+        if [[ "$(docker inspect "$_c" --format '{{.HostConfig.Memory}}' 2>/dev/null || true)" == "0" ]]; then
+            echo "Removing $_c (created without a memory limit; recreated on start)"
+            docker rm -f "$_c" >/dev/null
+        fi
+    done
 else
     echo "ERROR: Could not find boot config (config.txt)."
     echo "  Audio HAT overlay and display settings cannot be applied."
@@ -1493,6 +1516,11 @@ systemctl enable snapclient-discover.timer
 if [[ "$(cd "$COMMON_DIR" 2>/dev/null && pwd)" != "$(cd "$INSTALL_DIR" 2>/dev/null && pwd)" ]]; then
     cp "$COMMON_DIR/scripts/display-detect.sh" "$INSTALL_DIR/scripts/"
     cp "$COMMON_DIR/scripts/display.sh" "$INSTALL_DIR/scripts/"
+fi
+# display-detect.sh sources env-reader.sh from the install dir. An SD
+# install stages it there; a run from a checkout copies it now.
+if [[ ! "$COMMON_MODULE_DIR/env-reader.sh" -ef "$INSTALL_DIR/scripts/common/env-reader.sh" ]]; then
+    install -D -m 644 "$COMMON_MODULE_DIR/env-reader.sh" "$INSTALL_DIR/scripts/common/env-reader.sh"
 fi
 chmod +x "$INSTALL_DIR/scripts/display-detect.sh"
 chmod +x "$INSTALL_DIR/scripts/display.sh"

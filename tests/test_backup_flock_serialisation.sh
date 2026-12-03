@@ -104,6 +104,28 @@ PATH="$SBX/bin:$PATH" BOOT="$SBX/boot" SNAPMULTI_BOOT_LOCK="$SBX/lock" bash -c '
 [[ "$rc" == 1 ]] && ok "remount that does not take → rc 1" || ko "stuck remount returned rc $rc"
 grep -q 'failed to remount rw' "$SBX/logger" && ok "stuck remount is logged" || ko "stuck remount not logged"
 
+rm -f "$SBX/stuck"
+: > "$SBX/state"
+: > "$SBX/calls"
+: > "$SBX/logger"
+rc=0
+PATH="$SBX/bin:$PATH" BOOT="$SBX/boot" SNAPMULTI_BOOT_LOCK="$SBX/lock" bash -c '
+    source "$1"; boot_write_rw test' _ "$HELPER" || rc=$?
+[[ "$rc" == 1 ]] && ok "unreadable mount state → rc 1" || ko "unreadable mount state returned rc $rc"
+[[ ! -s "$SBX/calls" ]] && ok "unreadable mount state: no remount issued" || ko "unreadable mount state still remounted"
+grep -q 'cannot read the mount state' "$SBX/logger" && ok "unreadable mount state is logged" || ko "unreadable mount state not logged"
+
+# Restore that fails: the partition stays rw and the log says so.
+cat > "$SBX/bin/mount" <<MOUNT_STUB
+#!/bin/sh
+case "\$*" in *remount,rw*) echo rw > "$SBX/state" ;; *remount,ro*) echo "mount: busy" >&2; exit 32 ;; esac
+MOUNT_STUB
+echo ro > "$SBX/state"
+: > "$SBX/logger"
+PATH="$SBX/bin:$PATH" BOOT="$SBX/boot" SNAPMULTI_BOOT_LOCK="$SBX/lock" bash -c '
+    source "$1"; boot_write_rw test && boot_write_restore' _ "$HELPER" || true
+grep -q 'left rw (remount ro failed: mount: busy)' "$SBX/logger" && ok "failed restore is logged" || ko "failed restore not logged"
+
 echo
 echo "Results: $pass passed, $fail failed"
 exit $(( fail > 0 ? 1 : 0 ))

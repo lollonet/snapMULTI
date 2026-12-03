@@ -113,16 +113,22 @@ env_get() {
 # env_set KEY VALUE FILE — set KEY=VALUE in a `.env`-style file: replace
 # every `KEY=` line, or append one when there is none (a missing file is
 # created). VALUE is written verbatim, so `|`, `&`, `\` and `/` need no
-# escaping. The file is rewritten in place (same inode, same mode).
-# Invalid KEY → rc 1, file untouched.
+# escaping. The new content is written to a temp file next to FILE and
+# renamed over it, so a failed write leaves FILE as it was; an existing
+# file keeps its mode and owner.
+# Invalid KEY or failed write → rc 1, file untouched.
 env_set() {
     local key="$1" value="$2" file="$3" tmp rc=0
     if [[ ! "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
         echo "env_set: invalid key '$key' (must match [A-Za-z_][A-Za-z0-9_]*)" >&2
         return 1
     fi
-    tmp=$(mktemp) || return 1
-    if [[ -f "$file" ]]; then
+    if [[ ! -f "$file" ]]; then
+        { printf '%s=%s\n' "$key" "$value" > "$file"; } 2>/dev/null
+        return
+    fi
+    tmp=$(mktemp "$file.XXXXXX" 2>/dev/null) || return 1
+    if cp -p "$file" "$tmp" 2>/dev/null || cp "$file" "$tmp" 2>/dev/null; then
         KEY="$key" VALUE="$value" awk '
             BEGIN { k = ENVIRON["KEY"] "="; v = ENVIRON["VALUE"] }
             index($0, k) == 1 { print k v; found = 1; next }
@@ -130,11 +136,11 @@ env_set() {
             END { if (!found) print k v }
         ' "$file" > "$tmp" || rc=1
     else
-        printf '%s=%s\n' "$key" "$value" > "$tmp" || rc=1
+        rc=1
     fi
     if (( rc == 0 )); then
-        cat "$tmp" > "$file" || rc=1
+        mv -f "$tmp" "$file" 2>/dev/null || rc=1
     fi
-    rm -f "$tmp"
+    (( rc == 0 )) || rm -f "$tmp"
     return "$rc"
 }

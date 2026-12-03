@@ -226,6 +226,19 @@ _rc=0
 env_set "bad-key" x "$SET_FILE" >/dev/null 2>&1 || _rc=$?
 assert_rc "$_rc" 1 "invalid key → rc 1"
 assert_eq "$(grep -c 'bad-key' "$SET_FILE" || true)" "0" "invalid key leaves the file untouched"
+chmod 640 "$SET_FILE"
+env_set A again "$SET_FILE"
+assert_eq "$(ls -l "$SET_FILE" | cut -c1-10)" "-rw-r-----" "an existing file keeps its mode"
+_before=$(cat "$SET_FILE")
+mv() { return 1; }
+_rc=0
+env_set A lost "$SET_FILE" || _rc=$?
+unset -f mv
+assert_rc "$_rc" 1 "failed rename → rc 1"
+assert_eq "$(cat "$SET_FILE")" "$_before" "failed write leaves the file untouched"
+_leftover=("$SANDBOX"/set.env.*)
+[[ -e "${_leftover[0]}" ]] && _left=yes || _left=no
+assert_eq "$_left" "no" "failed write leaves no temp file"
 
 echo
 echo "=== Migration pinning ==="

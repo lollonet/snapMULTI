@@ -9,8 +9,12 @@
 # Contract:
 #   - Idempotent: a line that was already edited no longer matches.
 #   - Return 0 when the file changed, 1 when nothing matched or the file
-#     is missing. Helpers do not log; callers report the change.
-#   - The file is rewritten in place (same inode, same mode).
+#     is missing, 2 when the write failed. Helpers do not log; callers
+#     report the change.
+#   - The new content is written to a temp file next to FILE and renamed
+#     over it, so a failed write (full or read-only partition) leaves
+#     FILE as it was. Mode and owner are kept where the filesystem has
+#     them.
 #
 # NB: `set -euo pipefail` intentionally omitted — function library.
 
@@ -19,20 +23,26 @@
 _config_txt_rewrite() {
     local file="$1" prefix="$2" replacement="$3" tmp rc
     [[ -f "$file" ]] || return 1
-    tmp=$(mktemp) || return 1
-    PREFIX="$prefix" REPL="$replacement" awk '
-        BEGIN { p = ENVIRON["PREFIX"]; r = ENVIRON["REPL"]; n = 0 }
-        index($0, p) == 1 { print r substr($0, length(p) + 1); n++; next }
-        { print }
-        END { exit (n > 0 ? 0 : 3) }
-    ' "$file" > "$tmp"
-    rc=$?
-    if (( rc == 0 )); then
-        cat "$tmp" > "$file" || rc=1
+    tmp=$(mktemp "$file.XXXXXX" 2>/dev/null) || return 2
+    # cp -p gives the temp file FILE's mode and owner; FAT has neither, and
+    # there a plain copy is enough.
+    if cp -p "$file" "$tmp" 2>/dev/null || cp "$file" "$tmp" 2>/dev/null; then
+        PREFIX="$prefix" REPL="$replacement" awk '
+            BEGIN { p = ENVIRON["PREFIX"]; r = ENVIRON["REPL"]; n = 0 }
+            index($0, p) == 1 { print r substr($0, length(p) + 1); n++; next }
+            { print }
+            END { exit (n > 0 ? 0 : 3) }
+        ' "$file" > "$tmp"
+        rc=$?
     else
-        rc=1
+        rc=2
     fi
-    rm -f "$tmp"
+    case "$rc" in
+        0) mv -f "$tmp" "$file" 2>/dev/null || rc=2 ;;
+        3) rc=1 ;;
+        *) rc=2 ;;
+    esac
+    (( rc == 0 )) || rm -f "$tmp"
     return "$rc"
 }
 
@@ -51,16 +61,24 @@ config_txt_replace() {
 # config_txt_fix_usb_i2s FILE — undo the Imager defaults that force USB
 # into host mode (`otg_mode=1`, `dtoverlay=dwc2,dr_mode=host`); both
 # break GPIO I2S/I2C to audio HATs. Echoes one line per change; returns
-# 0 when the file changed.
+# 0 when the file changed, 1 when it was already clean, 2 when either
+# write failed (a change that did land is still echoed).
 config_txt_fix_usb_i2s() {
-    local file="$1" changed=1
-    if config_txt_disable "$file" "otg_mode=1" "conflicts with I2S HATs"; then
+    local file="$1" changed=1 failed=0 rc
+    rc=0; config_txt_disable "$file" "otg_mode=1" "conflicts with I2S HATs" || rc=$?
+    if (( rc == 0 )); then
         echo "Disabled otg_mode=1 (conflicts with I2S audio HATs)"
         changed=0
+    elif (( rc == 2 )); then
+        failed=1
     fi
-    if config_txt_replace "$file" "dtoverlay=dwc2,dr_mode=host" "dtoverlay=dwc2"; then
+    rc=0; config_txt_replace "$file" "dtoverlay=dwc2,dr_mode=host" "dtoverlay=dwc2" || rc=$?
+    if (( rc == 0 )); then
         echo "Removed dr_mode=host from dwc2 overlay (conflicts with I2S HATs)"
         changed=0
+    elif (( rc == 2 )); then
+        failed=1
     fi
+    (( failed == 0 )) || return 2
     return "$changed"
 }

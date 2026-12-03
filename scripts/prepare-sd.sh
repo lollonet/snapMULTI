@@ -974,8 +974,14 @@ echo "  Copied $(du -sh "$DEST" | cut -f1) to boot partition."
 # Both force USB into host mode, which interferes with GPIO I2S/I2C
 # communication to audio HATs (PCM5122, WM8804, etc.).
 # dwc2 itself stays (USB gadget support); only dr_mode=host goes.
-if usb_msgs=$(config_txt_fix_usb_i2s "$BOOT/config.txt"); then
+usb_rc=0
+usb_msgs=$(config_txt_fix_usb_i2s "$BOOT/config.txt") || usb_rc=$?
+if [[ -n "$usb_msgs" ]]; then
     while IFS= read -r usb_line; do echo "  $usb_line"; done <<< "$usb_msgs"
+fi
+if (( usb_rc == 2 )); then
+    echo "ERROR: could not write $BOOT/config.txt (SD card full or write-protected?)" >&2
+    exit 1
 fi
 
 # ── Set temporary 800x600 resolution for setup TUI ────────────────

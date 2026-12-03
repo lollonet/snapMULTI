@@ -183,7 +183,15 @@ SERVER_DIR="$(detect_dir "$SERVER_DIR" snapserver /opt/snapmulti "${SCRIPT_DIR}/
 CLIENT_DIR="$(detect_dir "$CLIENT_DIR" snapclient /opt/snapclient "${SCRIPT_DIR}/../client/common" || true)"
 # Tidal satellite (SD install or manual, docs/ADVANCED.md): its .env is
 # written only when a server was named, so finding it is the intent.
-SATELLITE_DIR="$(detect_dir "" tidal-connect /opt/tidal-satellite/contrib/tidal-satellite || true)"
+# SATELLITE_ROOT relocates the install for the test suite.
+SATELLITE_ROOT="${SATELLITE_ROOT:-/opt/tidal-satellite}"
+SATELLITE_DIR="$(detect_dir "" tidal-connect "$SATELLITE_ROOT/contrib/tidal-satellite" || true)"
+# The .env is the intent: with it, a missing or invalid compose file is a
+# broken install, not "no satellite".
+SATELLITE_BROKEN="false"
+if [[ -z "$SATELLITE_DIR" && -f "$SATELLITE_ROOT/contrib/tidal-satellite/.env" ]]; then
+    SATELLITE_BROKEN="true"
+fi
 NATIVE_CLIENT_DIR=""
 INSTALL_TYPE_NATIVE_CLIENT="false"
 if [[ -z "$CLIENT_DIR" ]]; then
@@ -430,6 +438,9 @@ section "Compose"
 # fail the check. Skip the client compose stack on native client. Server
 # checks still run when MODE=both (impossible combination on Pi Zero 2W
 # but kept declarative).
+if [[ "$SATELLITE_BROKEN" == "true" ]]; then
+    fail_check "tidal-satellite: $SATELLITE_ROOT has a .env but its compose file is missing or invalid"
+fi
 case "$MODE" in
     server)
         [[ -n "$SERVER_DIR" ]] && check_compose_stack "$SERVER_DIR/docker-compose.yml" "server"
