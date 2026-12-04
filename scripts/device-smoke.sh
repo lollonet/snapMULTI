@@ -14,8 +14,10 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=common/logging.sh
-source "$SCRIPT_DIR/common/logging.sh"
+# shellcheck source=common/unified-log.sh
+source "$SCRIPT_DIR/common/unified-log.sh"
+# shellcheck source=common/env-reader.sh
+source "$SCRIPT_DIR/common/env-reader.sh"
 
 # Modular check files — sourced after the helper functions are defined
 # (see "Source modular checks" block further down). Each module exposes
@@ -179,6 +181,17 @@ detect_native_client_dir() {
 
 SERVER_DIR="$(detect_dir "$SERVER_DIR" snapserver /opt/snapmulti "${SCRIPT_DIR}/.." || true)"
 CLIENT_DIR="$(detect_dir "$CLIENT_DIR" snapclient /opt/snapclient "${SCRIPT_DIR}/../client/common" || true)"
+# Tidal satellite (SD install or manual, docs/ADVANCED.md): its .env is
+# written only when a server was named, so finding it is the intent.
+# SATELLITE_ROOT relocates the install for the test suite.
+SATELLITE_ROOT="${SATELLITE_ROOT:-/opt/tidal-satellite}"
+SATELLITE_DIR="$(detect_dir "" tidal-connect "$SATELLITE_ROOT/contrib/tidal-satellite" || true)"
+# The .env is the intent: with it, a missing or invalid compose file is a
+# broken install, not "no satellite".
+SATELLITE_BROKEN="false"
+if [[ -z "$SATELLITE_DIR" && -f "$SATELLITE_ROOT/contrib/tidal-satellite/.env" ]]; then
+    SATELLITE_BROKEN="true"
+fi
 NATIVE_CLIENT_DIR=""
 INSTALL_TYPE_NATIVE_CLIENT="false"
 if [[ -z "$CLIENT_DIR" ]]; then
@@ -236,8 +249,8 @@ fail_check() {
     fi
 }
 
-# Override info/warn from logging.sh in JSON mode so they too end up
-# in the structured output. We have to do this AFTER `source logging.sh`
+# Override info/warn from unified-log.sh in JSON mode so they too end up
+# in the structured output. We have to do this AFTER `source unified-log.sh`
 # at the top of the file — the override happens here, well after that.
 if [[ "$JSON_OUTPUT" == "true" ]]; then
     # shellcheck disable=SC2317  # called via dispatch table when JSON_OUTPUT
@@ -425,6 +438,9 @@ section "Compose"
 # fail the check. Skip the client compose stack on native client. Server
 # checks still run when MODE=both (impossible combination on Pi Zero 2W
 # but kept declarative).
+if [[ "$SATELLITE_BROKEN" == "true" ]]; then
+    fail_check "tidal-satellite: $SATELLITE_ROOT has a .env but its compose file is missing or invalid"
+fi
 case "$MODE" in
     server)
         [[ -n "$SERVER_DIR" ]] && check_compose_stack "$SERVER_DIR/docker-compose.yml" "server"
@@ -435,10 +451,8 @@ case "$MODE" in
         elif [[ -n "$CLIENT_DIR" ]]; then
             check_compose_stack "$CLIENT_DIR/docker-compose.yml" "client"
         fi
-        # Tidal satellite: firstboot writes its .env only when install.conf
-        # named a server, so the file records the install-time intent.
-        if [[ -f /opt/tidal-satellite/contrib/tidal-satellite/.env ]]; then
-            check_compose_stack /opt/tidal-satellite/contrib/tidal-satellite/docker-compose.yml "tidal-satellite"
+        if [[ -n "$SATELLITE_DIR" ]]; then
+            check_compose_stack "$SATELLITE_DIR/docker-compose.yml" "tidal-satellite"
         fi
         ;;
     both)
@@ -808,8 +822,7 @@ if [[ "$MODE" == "client" || "$MODE" == "both" ]]; then
     # but the kernel exposes another).
     _client_env="${CLIENT_DIR:-/opt/snapclient}/.env"
     if [[ -f "$_client_env" ]]; then
-        # `|| true`: pipefail + set -e would kill the script on grep no-match
-        _soundcard=$(grep '^SOUNDCARD=' "$_client_env" 2>/dev/null | cut -d= -f2- || true)
+        _soundcard=$(env_get SOUNDCARD "$_client_env" none)
         # Two paths to derive the expected ALSA card name:
         #  (a) SOUNDCARD=hw:CARD=NAME,DEV=0           — headless client with HAT (PR #282)
         #  (b) SOUNDCARD=default + /etc/asound.conf   — display+HAT setup; routing
@@ -923,13 +936,10 @@ fi
 if [[ "$MODE" == "server" || "$MODE" == "both" ]]; then
     _server_env="${SERVER_DIR:-/opt/snapmulti}/.env"
     if [[ -f "$_server_env" ]]; then
-        # `|| true`: pipefail + set -e would kill the script when the key
-        # is not present (servers without an explicit MUSIC_SOURCE).
-        # Use `sed 's/[[:space:]]*$//'` instead of `tr -d '[:space:]'` —
-        # the latter would also strip INTERNAL spaces from a path like
-        # `/media/my music`, breaking the subsequent `[[ -d ... ]]` test.
-        _music_source=$(grep '^MUSIC_SOURCE=' "$_server_env" 2>/dev/null | cut -d= -f2 | sed 's/[[:space:]]*$//' || true)
-        _music_path=$(grep '^MUSIC_PATH=' "$_server_env" 2>/dev/null | cut -d= -f2 | sed 's/[[:space:]]*$//' || true)
+        # trim, not all: `all` would also strip internal spaces from a
+        # path like `/media/my music` and break the `[[ -d ... ]]` test.
+        _music_source=$(env_get MUSIC_SOURCE "$_server_env" trim)
+        _music_path=$(env_get MUSIC_PATH "$_server_env" trim)
         _music_path="${_music_path:-/media/music}"
         case "$_music_source" in
             nfs|smb|network)

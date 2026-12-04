@@ -43,7 +43,7 @@ if command -v shellcheck >/dev/null 2>&1; then
     assert_eq "$(shellcheck -S warning "$SNIPPETS" >/dev/null 2>&1 && echo OK)" "OK" "shellcheck -S warning clean"
 fi
 for fn in docker_info_ready_execstartpre avahi_daemon_ready_execstartpre \
-          mem_drift_recreate_execstartpre compose_stop_5s_execstop; do
+          compose_stop_5s_execstop; do
     assert_eq "$(grep -cE "^${fn}\\(\\) \\{" "$SNIPPETS")" "1" "function $fn defined"
 done
 
@@ -81,49 +81,6 @@ actual_avahi=$(avahi_daemon_ready_execstartpre)
 assert_eq "$actual_avahi" "$expected_avahi" "avahi readiness line matches pre-refactor"
 
 echo
-echo "=== mem_drift_recreate_execstartpre snapserver /opt/snapmulti ==="
-expected_mem_srv='ExecStartPre=-/bin/bash -c '\''mem=$(/usr/bin/docker inspect snapserver --format "{{.HostConfig.Memory}}" 2>/dev/null || true); if [[ "$$mem" == "0" ]]; then cd /opt/snapmulti && /usr/bin/docker compose up -d --force-recreate; fi'\'
-actual_mem_srv=$(mem_drift_recreate_execstartpre snapserver /opt/snapmulti)
-assert_eq "$actual_mem_srv" "$expected_mem_srv" "server mem-drift line matches deploy.sh pre-refactor"
-
-echo
-echo "=== mem_drift_recreate_execstartpre snapclient /opt/snapclient ==="
-expected_mem_cli='ExecStartPre=-/bin/bash -c '\''mem=$(/usr/bin/docker inspect snapclient --format "{{.HostConfig.Memory}}" 2>/dev/null || true); if [[ "$$mem" == "0" ]]; then cd /opt/snapclient && /usr/bin/docker compose up -d --force-recreate; fi'\'
-actual_mem_cli=$(mem_drift_recreate_execstartpre snapclient /opt/snapclient)
-assert_eq "$actual_mem_cli" "$expected_mem_cli" "client mem-drift line matches setup.sh pre-refactor"
-
-echo
-echo "=== mem_drift_recreate_execstartpre parametrization ==="
-# Container name parametrized — alternate value must flow through.
-custom=$(mem_drift_recreate_execstartpre someother /tmp/foo)
-case "$custom" in
-    *'docker inspect someother --format'*) container_ok=1 ;;
-    *) container_ok=0 ;;
-esac
-assert_eq "$container_ok" "1" "container name reflected in output"
-case "$custom" in
-    *'cd /tmp/foo &&'*) dir_ok=1 ;;
-    *) dir_ok=0 ;;
-esac
-assert_eq "$dir_ok" "1" "project dir reflected in output"
-
-# Missing args must hard-fail (parameter substitution :? guard).
-if ( mem_drift_recreate_execstartpre 2>/dev/null ); then
-    echo "  FAIL: mem_drift_recreate_execstartpre should reject missing container"
-    fail=$((fail + 1))
-else
-    echo "  PASS: mem_drift_recreate_execstartpre rejects missing container"
-    pass=$((pass + 1))
-fi
-if ( mem_drift_recreate_execstartpre snapserver 2>/dev/null ); then
-    echo "  FAIL: mem_drift_recreate_execstartpre should reject missing dir"
-    fail=$((fail + 1))
-else
-    echo "  PASS: mem_drift_recreate_execstartpre rejects missing dir"
-    pass=$((pass + 1))
-fi
-
-echo
 echo "=== compose_stop_5s_execstop ==="
 expected_stop="ExecStop=/usr/bin/docker compose stop -t 5"
 actual_stop=$(compose_stop_5s_execstop)
@@ -132,12 +89,9 @@ assert_eq "$actual_stop" "$expected_stop" "compose stop line matches pre-refacto
 echo
 echo "=== Heredoc integration (smoke) ==="
 # Confirm that consuming via $() inside a heredoc yields the expected
-# output without surprises. The mem-drift case is the gnarliest because
-# of the $$ escaping for systemd → bash.
-PROJECT_ROOT=/opt/snapmulti
+# output without surprises.
 generated=$(cat <<EOF
 $(docker_info_ready_execstartpre)
-$(mem_drift_recreate_execstartpre snapserver "${PROJECT_ROOT}")
 $(compose_stop_5s_execstop)
 EOF
 )
@@ -146,11 +100,8 @@ case "$generated" in
     *) heredoc_seq_ok=0 ;;
 esac
 assert_eq "$heredoc_seq_ok" "1" "heredoc preserves literal \$(seq …)"
-case "$generated" in
-    *'"$$mem" == "0"'*) heredoc_dollar_ok=1 ;;
-    *) heredoc_dollar_ok=0 ;;
-esac
-assert_eq "$heredoc_dollar_ok" "1" "heredoc preserves literal \$\$mem (systemd escape)"
+assert_eq "$(grep -cE '^mem_drift_recreate_execstartpre\(\)' "$SNIPPETS")" "0" \
+    "no mem-drift recreate snippet (installs refuse to create containers without the memory cgroup)"
 
 echo
 echo "Results: $pass passed, $fail failed"

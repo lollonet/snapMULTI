@@ -50,16 +50,11 @@ assert 'bash -n "$SETUP" 2>/dev/null' \
 assert 'grep -qE "HAT_DETECTION_SOURCE.*==.*eeprom.*\\|\\|.*HAT_DETECTION_SOURCE.*==.*alsa" "$SETUP"' \
     "comment-out is gated on HAT_DETECTION_SOURCE == eeprom or alsa"
 
-# 3. The sed pattern replaces the factory line with a commented-out
-#    version. Pattern must match the exact line `^dtparam=audio=on` so we
-#    don't accidentally rewrite other audio= lines.
-assert 'grep -qE "sed -i .s/\\^dtparam=audio=on/" "$SETUP"' \
-    "factory dtparam=audio=on is commented out via sed -i (anchored ^)"
-
-# 4. The sed run is idempotent — guarded by grep so the second invocation
-#    short-circuits when the line is already commented.
-assert 'grep -qE "grep -qE .\\^dtparam=audio=on. \"\\\$BOOT_CONFIG\"" "$SETUP"' \
-    "comment-out is guarded by grep for idempotency on re-run"
+# 3-4. The factory line is commented out through config-txt.sh, which
+#    matches only lines starting with `dtparam=audio=on` and is
+#    idempotent (tests/test_config_txt.sh covers both).
+assert 'grep -qF "config_txt_disable \"\$BOOT_CONFIG\" \"dtparam=audio=on\"" "$SETUP"' \
+    "factory dtparam=audio=on is commented out via config_txt_disable"
 
 # 5. The dtparam=audio=off line emitted into the new marker block is also
 #    gated on the same condition (existing invariant — regression guard).

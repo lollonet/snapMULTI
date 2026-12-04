@@ -230,7 +230,7 @@ _snapclient_unit_stopped() {
 # "exited" here is far more likely a manual stop than a fault.
 # Whenever the container is not running, signal caller to skip remaining checks.
 _reconcile_container_env() {
-    local env_host container_host state status exit_code oom
+    local env_host container_host inspect status exit_code oom
     env_host=$(_current_host)
     [[ -n "$env_host" ]] || return 0
 
@@ -239,9 +239,12 @@ _reconcile_container_env() {
         return 1
     fi
 
-    state=$(docker inspect snapclient \
-        --format '{{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}}' 2>/dev/null || true)
-    read -r status exit_code oom <<< "$state" || true
+    # One inspect per timer tick: line 1 is the state, the rest is the
+    # container environment.
+    inspect=$(docker inspect snapclient \
+        --format '{{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}}{{range .Config.Env}}{{println}}{{.}}{{end}}' \
+        2>/dev/null || true)
+    read -r status exit_code oom <<< "${inspect%%$'\n'*}" || true
     [[ -n "$status" ]] || return 0  # missing entirely — caller will discover
 
     if [[ "$status" != "running" ]]; then
@@ -266,9 +269,7 @@ _reconcile_container_env() {
         return 1
     fi
 
-    container_host=$(docker inspect snapclient \
-        --format '{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null \
-        | awk -F= '/^SNAPSERVER_HOST=/{print $2; exit}')
+    container_host=$(awk -F= 'NR > 1 && /^SNAPSERVER_HOST=/ {print $2; exit}' <<< "$inspect")
     [[ -n "$container_host" ]] || return 0
     if [[ "$env_host" != "$container_host" ]]; then
         _compose_up "drift: container=$container_host, .env=$env_host"

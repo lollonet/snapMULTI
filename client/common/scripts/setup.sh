@@ -125,7 +125,7 @@ COMMON_MODULE_DIR=""
 for _mod_candidate in \
     "$SCRIPT_DIR/common" \
     "$SCRIPT_DIR/../scripts/common" \
-    "$(dirname "$0")/common"; do
+    "$SCRIPT_DIR/../../../scripts/common"; do
     if [[ -d "$_mod_candidate" ]]; then
         COMMON_MODULE_DIR="$_mod_candidate"
         break
@@ -143,26 +143,29 @@ if [[ -n "$COMMON_MODULE_DIR" ]]; then
     [[ -f "$COMMON_MODULE_DIR/resource-detect.sh" ]] && source "$COMMON_MODULE_DIR/resource-detect.sh"
     # shellcheck source=common/pull-images.sh
     [[ -f "$COMMON_MODULE_DIR/pull-images.sh" ]] && source "$COMMON_MODULE_DIR/pull-images.sh"
-    # cmdline-manager.sh — single owner of cmdline.txt mutations. Required
-    # by the post-install cmdline cleanup (removes video=HDMI-A-1:* and
-    # fbcon=map:9 once fb-display has taken over). Missing only on stripped
-    # client bundles; in that case the legacy inline sed call site has
-    # already been removed and the cleanup is a no-op.
-    # shellcheck source=common/cmdline-manager.sh
-    [[ -f "$COMMON_MODULE_DIR/cmdline-manager.sh" ]] && source "$COMMON_MODULE_DIR/cmdline-manager.sh"
     # systemd-units.sh provides install_systemd_unit_files BASE SRC_DIR
     # used by the snapclient-display install block below. Missing only
     # on stripped legacy bundles; in that case the inline install lines
     # are kept as the fallback (see _setup_systemd_services).
     # shellcheck source=common/systemd-units.sh
     [[ -f "$COMMON_MODULE_DIR/systemd-units.sh" ]] && source "$COMMON_MODULE_DIR/systemd-units.sh"
-    # path-resolve.sh provides resolve_first_existing_file / _dir helpers
-    # that collapse the 5 remaining candidate-resolve loops below. Missing
-    # only on stripped bundles; those keep the inline loops via the fallback
-    # pattern (`if declare -F resolve_first_existing_file ...`).
     # shellcheck source=common/path-resolve.sh
     [[ -f "$COMMON_MODULE_DIR/path-resolve.sh" ]] && source "$COMMON_MODULE_DIR/path-resolve.sh"
 fi
+# path-resolve.sh ships with every client bundle (STAGING_COMMON_SHARED_MODULES);
+# the module lookups below depend on it.
+if ! declare -F resolve_first_existing_file >/dev/null 2>&1; then
+    echo "FATAL: scripts/common/path-resolve.sh not found (looked next to $SCRIPT_DIR)" >&2
+    exit 1
+fi
+# shellcheck source=common/env-reader.sh
+source "$COMMON_MODULE_DIR/env-reader.sh"
+# shellcheck source=common/config-txt.sh
+source "$COMMON_MODULE_DIR/config-txt.sh"
+# cmdline-manager.sh — single owner of cmdline.txt mutations (memory
+# cgroup, post-install video= / fbcon cleanup, memory_cgroup_active).
+# shellcheck source=common/cmdline-manager.sh
+source "$COMMON_MODULE_DIR/cmdline-manager.sh"
 
 echo "========================================="
 echo "Raspberry Pi Snapclient Setup Script"
@@ -211,20 +214,10 @@ if [[ "$AUTO_MODE" == true ]]; then
     # When PROGRESS_MANAGED=1, the shared library's render_progress writes
     # to the parent's PROGRESS_LOG only (tty1 is owned by firstboot.sh).
     _progress_src=""
-    if declare -F resolve_first_existing_file >/dev/null 2>&1; then
-        resolve_first_existing_file _progress_src "progress.sh" \
-            "$SCRIPT_DIR/common" \
-            "$SCRIPT_DIR/../scripts/common" \
-            "$(dirname "$0")/common" || true
-    else
-        for _progress_candidate in \
-            "$SCRIPT_DIR/common/progress.sh" \
-            "$SCRIPT_DIR/../scripts/common/progress.sh" \
-            "$(dirname "$0")/common/progress.sh"; do
-            [[ -f "$_progress_candidate" ]] && _progress_src="$_progress_candidate" && break
-        done
-        unset _progress_candidate
-    fi
+    resolve_first_existing_file _progress_src "progress.sh" \
+        "$SCRIPT_DIR/common" \
+        "$SCRIPT_DIR/../scripts/common" \
+        "$(dirname "$0")/common" || true
     if [[ -n "$_progress_src" ]]; then
         # shellcheck source=common/progress.sh
         source "$_progress_src"
@@ -311,20 +304,10 @@ CONFIG_MARKER_END="# --- SNAPCLIENT SETUP END ---"
 # ============================================
 # Source HAT detection module
 _hat_src=""
-if declare -F resolve_first_existing_file >/dev/null 2>&1; then
-    resolve_first_existing_file _hat_src "audio-hat-detect.sh" \
-        "$SCRIPT_DIR" \
-        "$SCRIPT_DIR/common" \
-        "$COMMON_DIR/scripts" || true
-else
-    for _hat_candidate in \
-        "$SCRIPT_DIR/audio-hat-detect.sh" \
-        "$SCRIPT_DIR/common/audio-hat-detect.sh" \
-        "$COMMON_DIR/scripts/audio-hat-detect.sh"; do
-        [[ -f "$_hat_candidate" ]] && _hat_src="$_hat_candidate" && break
-    done
-    unset _hat_candidate
-fi
+resolve_first_existing_file _hat_src "audio-hat-detect.sh" \
+    "$SCRIPT_DIR" \
+    "$SCRIPT_DIR/common" \
+    "$COMMON_DIR/scripts" || true
 # shellcheck source=audio-hat-detect.sh
 [[ -n "$_hat_src" ]] && source "$_hat_src"
 unset _hat_src
@@ -341,26 +324,13 @@ fi
 # Hard-fail on miss — silently generating units without the helpers
 # would produce service files missing critical ExecStartPre lines.
 _snippets_src=""
-if declare -F resolve_first_existing_file >/dev/null 2>&1; then
-    resolve_first_existing_file _snippets_src "systemd-snippets.sh" \
-        "$SCRIPT_DIR" \
-        "$SCRIPT_DIR/common" \
-        "$SCRIPT_DIR/../../../scripts/common" \
-        "$COMMON_DIR/../scripts/common" \
-        "/boot/firmware/snapmulti/common" \
-        "/boot/snapmulti/common" || true
-else
-    for _snippets_candidate in \
-        "$SCRIPT_DIR/systemd-snippets.sh" \
-        "$SCRIPT_DIR/common/systemd-snippets.sh" \
-        "$SCRIPT_DIR/../../../scripts/common/systemd-snippets.sh" \
-        "$COMMON_DIR/../scripts/common/systemd-snippets.sh" \
-        "/boot/firmware/snapmulti/common/systemd-snippets.sh" \
-        "/boot/snapmulti/common/systemd-snippets.sh"; do
-        [[ -f "$_snippets_candidate" ]] && _snippets_src="$_snippets_candidate" && break
-    done
-    unset _snippets_candidate
-fi
+resolve_first_existing_file _snippets_src "systemd-snippets.sh" \
+    "$SCRIPT_DIR" \
+    "$SCRIPT_DIR/common" \
+    "$SCRIPT_DIR/../../../scripts/common" \
+    "$COMMON_DIR/../scripts/common" \
+    "/boot/firmware/snapmulti/common" \
+    "/boot/snapmulti/common" || true
 # shellcheck source=../../../scripts/common/systemd-snippets.sh
 [[ -n "$_snippets_src" ]] && source "$_snippets_src"
 unset _snippets_src
@@ -590,20 +560,10 @@ start_progress_animation 1 0 12  # Animate during apt-get
 
 # Shared host bootstrap — packages, locale, avahi, monitoring
 _deps_src=""
-if declare -F resolve_first_existing_file >/dev/null 2>&1; then
-    resolve_first_existing_file _deps_src "install-deps.sh" \
-        "$SCRIPT_DIR/common" \
-        "$SCRIPT_DIR/../scripts/common" \
-        "$(dirname "$0")/common" || true
-else
-    for _deps_candidate in \
-        "$SCRIPT_DIR/common/install-deps.sh" \
-        "$SCRIPT_DIR/../scripts/common/install-deps.sh" \
-        "$(dirname "$0")/common/install-deps.sh"; do
-        [[ -f "$_deps_candidate" ]] && _deps_src="$_deps_candidate" && break
-    done
-    unset _deps_candidate
-fi
+resolve_first_existing_file _deps_src "install-deps.sh" \
+    "$SCRIPT_DIR/common" \
+    "$SCRIPT_DIR/../scripts/common" \
+    "$(dirname "$0")/common" || true
 # shellcheck source=common/install-deps.sh
 [[ -n "$_deps_src" ]] && source "$_deps_src"
 unset _deps_src
@@ -647,20 +607,10 @@ else
     apt-get remove -y docker.io docker-compose docker-buildx containerd runc 2>/dev/null || true
 
     _docker_src=""
-    if declare -F resolve_first_existing_file >/dev/null 2>&1; then
-        resolve_first_existing_file _docker_src "install-docker.sh" \
-            "$SCRIPT_DIR/common" \
-            "$SCRIPT_DIR/../scripts/common" \
-            "$(dirname "$0")/common" || true
-    else
-        for _docker_candidate in \
-            "$SCRIPT_DIR/common/install-docker.sh" \
-            "$SCRIPT_DIR/../scripts/common/install-docker.sh" \
-            "$(dirname "$0")/common/install-docker.sh"; do
-            [[ -f "$_docker_candidate" ]] && _docker_src="$_docker_candidate" && break
-        done
-        unset _docker_candidate
-    fi
+    resolve_first_existing_file _docker_src "install-docker.sh" \
+        "$SCRIPT_DIR/common" \
+        "$SCRIPT_DIR/../scripts/common" \
+        "$(dirname "$0")/common" || true
     # shellcheck source=common/install-docker.sh
     [[ -n "$_docker_src" ]] && source "$_docker_src"
     unset _docker_src
@@ -961,33 +911,28 @@ if [ -n "$BOOT_CONFIG" ]; then
     # pattern like `video=HDMI-A-1:.*` strips the entire parametric token
     # regardless of the resolution suffix (`:800x600`, `:1920M@60`, etc.).
     if [ -n "$CMDLINE" ] && grep -q "video=HDMI-A-1:800x600" "$CMDLINE"; then
-        if command -v cmdline_remove_pattern >/dev/null 2>&1; then
-            echo "Removing temporary 800x600 video parameter..."
-            cmdline_remove_pattern 'video=HDMI-A-1:[^[:space:]]*'
-            NEEDS_REBOOT=true
-            if grep -q "video=HDMI-A-1:" "$CMDLINE"; then
-                echo "WARNING: Could not fully remove video= from cmdline.txt"
-                echo "  Manually edit: $CMDLINE"
-                NEEDS_REBOOT=false
-            fi
-        else
-            echo "WARNING: cmdline-manager.sh not sourced — leaving 800x600 video="
-            echo "  param in $CMDLINE. Manual cleanup required, or re-run setup"
-            echo "  from a bundle that includes scripts/common/cmdline-manager.sh."
+        echo "Removing temporary 800x600 video parameter..."
+        cmdline_remove_pattern 'video=HDMI-A-1:[^[:space:]]*'
+        NEEDS_REBOOT=true
+        if grep -q "video=HDMI-A-1:" "$CMDLINE"; then
+            echo "WARNING: Could not fully remove video= from cmdline.txt"
+            echo "  Manually edit: $CMDLINE"
+            NEEDS_REBOOT=false
         fi
     fi
 
     # Fix USB/I2S conflict: otg_mode=1 and dr_mode=host force USB into host
     # mode, which prevents GPIO I2S/I2C communication with audio HATs.
-    if grep -q '^otg_mode=1' "$BOOT_CONFIG"; then
-        sed -i 's/^otg_mode=1/#otg_mode=1 # disabled by snapclient (conflicts with I2S HATs)/' "$BOOT_CONFIG"
-        echo "[INFO] Disabled otg_mode=1 (conflicts with I2S audio HATs)"
+    # prepare-sd fixes the SD card already; this covers manual installs.
+    _usb_rc=0
+    _usb_msgs=$(config_txt_fix_usb_i2s "$BOOT_CONFIG") || _usb_rc=$?
+    if [[ -n "$_usb_msgs" ]]; then
+        while IFS= read -r _l; do echo "[INFO] $_l"; done <<< "$_usb_msgs"
         NEEDS_REBOOT=true
     fi
-    if grep -q '^dtoverlay=dwc2,dr_mode=host' "$BOOT_CONFIG"; then
-        sed -i 's/^dtoverlay=dwc2,dr_mode=host/dtoverlay=dwc2/' "$BOOT_CONFIG"
-        echo "[INFO] Removed dr_mode=host from dwc2 overlay (conflicts with I2S HATs)"
-        NEEDS_REBOOT=true
+    if (( _usb_rc == 2 )); then
+        echo "ERROR: could not write $BOOT_CONFIG (boot partition full or read-only?)" >&2
+        exit 1
     fi
 
     # Extract display width from resolution (default to 0 for autodiscovery mode)
@@ -1004,9 +949,8 @@ if [ -n "$BOOT_CONFIG" ]; then
     # than necessary and harder to read in diagnostics. The grep guard
     # makes this idempotent across reruns (line is already commented on
     # second pass).
-    if [ -n "$HAT_OVERLAY" ] && [[ "$HAT_DETECTION_SOURCE" == "eeprom" || "$HAT_DETECTION_SOURCE" == "alsa" ]] \
-       && grep -qE '^dtparam=audio=on' "$BOOT_CONFIG"; then
-        sed -i 's/^dtparam=audio=on/#dtparam=audio=on  # disabled by snapMULTI (HAT installed)/' "$BOOT_CONFIG"
+    if [ -n "$HAT_OVERLAY" ] && [[ "$HAT_DETECTION_SOURCE" == "eeprom" || "$HAT_DETECTION_SOURCE" == "alsa" ]]; then
+        config_txt_disable "$BOOT_CONFIG" "dtparam=audio=on" "HAT installed" || true
     fi
 
     # Build new configuration block
@@ -1089,22 +1033,32 @@ if [ -n "$BOOT_CONFIG" ]; then
     # console to nonexistent fb9). Kernel messages during boot are valuable
     # for diagnostics; fb-display overwrites fb0 once it starts.
     if [ -n "$CMDLINE" ] && grep -q "fbcon=map:9" "$CMDLINE"; then
-        if command -v cmdline_remove_token >/dev/null 2>&1; then
-            cmdline_remove_token 'fbcon=map:9'
-            echo "Removed fbcon=map:9 from cmdline.txt (boot messages now visible)"
-        else
-            echo "WARNING: cmdline-manager.sh not sourced — leaving fbcon=map:9"
-            echo "  in $CMDLINE. Manual cleanup required."
-        fi
+        cmdline_remove_token 'fbcon=map:9'
+        echo "Removed fbcon=map:9 from cmdline.txt (boot messages now visible)"
     fi
 
     # Enable cgroup memory controller for Docker resource limits.
     # Required for cgroups v2 on newer kernels (Bookworm+/Trixie). The
-    # helper is idempotent; emit the "Enabled" log only when we actually
-    # mutated cmdline.txt.
-    if [ -n "$CMDLINE" ] && ! grep -q "cgroup_enable=memory" "$CMDLINE"; then
-        cmdline_ensure_memory_cgroup
-        echo "Enabled cgroup memory controller (cmdline.txt updated)"
+    # helper is idempotent and always runs: a cmdline.txt that already has
+    # `cgroup_enable=memory` can still carry `cgroup_disable=memory` or
+    # lack `cgroup_memory=1`.
+    if [ -n "$CMDLINE" ]; then
+        _cmdline_before=$(cat "$CMDLINE")
+        if ! cmdline_ensure_memory_cgroup; then
+            echo "ERROR: Could not enable the cgroup memory controller in $CMDLINE" >&2
+            exit 1
+        fi
+        if [[ "$(cat "$CMDLINE")" != "$_cmdline_before" ]]; then
+            echo "Enabled cgroup memory controller (cmdline.txt updated)"
+        fi
+    fi
+    # Containers created without the memory controller keep
+    # HostConfig.Memory=0 for life. SD installs boot with it (prepare-sd);
+    # a manual install stops here until the reboot.
+    if ! memory_cgroup_active; then
+        echo "ERROR: The running kernel has no memory cgroup: Docker would ignore the container memory limits." >&2
+        echo "  cmdline.txt enables it. Reboot, then run setup.sh again." >&2
+        exit 1
     fi
 else
     echo "ERROR: Could not find boot config (config.txt)."
@@ -1295,14 +1249,7 @@ MIXER_VALUE="${HAT_MIXER:-software}"
 
 # Update .env with all settings (idempotent - works on existing or new file)
 update_env_var() {
-    local key="$1"
-    local value="$2"
-    local file="$INSTALL_DIR/.env"
-    if grep -q "^${key}=" "$file" 2>/dev/null; then
-        sed -i "s|^${key}=.*|${key}=${value}|" "$file"
-    else
-        echo "${key}=${value}" >> "$file"
-    fi
+    env_set "$1" "$2" "$INSTALL_DIR/.env"
 }
 
 # Write SNAPSERVER_HOST: explicit IP for "both" mode, empty for autodiscovery.
@@ -1412,15 +1359,6 @@ echo ""
 progress 7 "Security hardening..."
 log_progress "Applying security settings..."
 
-# Verify cgroup memory controller is configured (set in boot settings)
-if [ -n "$CMDLINE" ] && grep -q "cgroup_enable=memory" "$CMDLINE"; then
-    echo "✓ cgroup memory controller enabled (resource limits)"
-    log_progress "cgroup memory: enabled"
-else
-    echo "⚠ cgroup memory controller not in cmdline (limits may not work)"
-    log_progress "cgroup memory: not configured"
-fi
-
 # Verify docker-compose.yml has security settings
 if grep -q "no-new-privileges" "$INSTALL_DIR/docker-compose.yml" 2>/dev/null; then
     echo "✓ Container security options configured"
@@ -1518,20 +1456,6 @@ $(docker_info_ready_execstartpre)
 # in unusual setups).
 $(avahi_daemon_ready_execstartpre)
 ExecStartPre=-/usr/local/bin/snapclient-discover
-# Detect-and-recreate on mem_limit drift: the snapclient container is
-# created during firstboot.sh BEFORE the final reboot that activates
-# cgroup memory v2 (cmdline_ensure_memory_cgroup patches cmdline.txt
-# but takes effect only after reboot). \`docker compose up -d\` on
-# second boot is idempotent → existing container kept with
-# HostConfig.Memory=0 → mem limits silently unenforced. Probe
-# the live container instead of using a sentinel file: anything under
-# /var/lib/ lives in the overlayroot tmpfs upper layer and is wiped
-# at every reboot, which would force a recreate every boot. The
-# inspect call returns "0" only when the limit is missing, the actual
-# byte count once recreated, and empty when the container does not
-# yet exist (fresh reflash) — all three cases lead to the correct
-# decision (recreate only when memory == 0).
-$(mem_drift_recreate_execstartpre snapclient "${INSTALL_DIR}")
 ExecStart=/usr/bin/docker compose up -d
 # Non-destructive stop: see scripts/deploy.sh for full rationale. In
 # short, \`compose stop\` halts the snapclient container processes
@@ -1582,6 +1506,11 @@ systemctl enable snapclient-discover.timer
 if [[ "$(cd "$COMMON_DIR" 2>/dev/null && pwd)" != "$(cd "$INSTALL_DIR" 2>/dev/null && pwd)" ]]; then
     cp "$COMMON_DIR/scripts/display-detect.sh" "$INSTALL_DIR/scripts/"
     cp "$COMMON_DIR/scripts/display.sh" "$INSTALL_DIR/scripts/"
+fi
+# display-detect.sh sources env-reader.sh from the install dir. An SD
+# install stages it there; a run from a checkout copies it now.
+if [[ ! "$COMMON_MODULE_DIR/env-reader.sh" -ef "$INSTALL_DIR/scripts/common/env-reader.sh" ]]; then
+    install -D -m 644 "$COMMON_MODULE_DIR/env-reader.sh" "$INSTALL_DIR/scripts/common/env-reader.sh"
 fi
 chmod +x "$INSTALL_DIR/scripts/display-detect.sh"
 chmod +x "$INSTALL_DIR/scripts/display.sh"
@@ -1729,20 +1658,10 @@ SYSDEOF
     # find driver` in /run/initramfs/overlayroot.log because kmod inside
     # initramfs cannot decompress overlay.ko.xz (liblzma is missing).
     local _hook_src=""
-    if declare -F resolve_first_existing_file >/dev/null 2>&1; then
-        resolve_first_existing_file _hook_src "snapmulti-lzma" \
-            "$COMMON_MODULE_DIR/initramfs-hooks" \
-            "/opt/snapclient/scripts/common/initramfs-hooks" \
-            "/opt/snapmulti/scripts/common/initramfs-hooks" || true
-    else
-        local _cand
-        for _cand in \
-            "$COMMON_MODULE_DIR/initramfs-hooks/snapmulti-lzma" \
-            "/opt/snapclient/scripts/common/initramfs-hooks/snapmulti-lzma" \
-            "/opt/snapmulti/scripts/common/initramfs-hooks/snapmulti-lzma"; do
-            [[ -f "$_cand" ]] && _hook_src="$_cand" && break
-        done
-    fi
+    resolve_first_existing_file _hook_src "snapmulti-lzma" \
+        "$COMMON_MODULE_DIR/initramfs-hooks" \
+        "/opt/snapclient/scripts/common/initramfs-hooks" \
+        "/opt/snapmulti/scripts/common/initramfs-hooks" || true
     # Empty _hook_src means none of the candidates resolved — the library
     # returns 0 in that path (non-fatal by design for older installs), so
     # the `||` branch would never fire. Branch on empty explicitly so the
@@ -1840,6 +1759,25 @@ if ! pull_compose_images log_progress 1024; then
     PULL_FAILED=true
 else
     PULL_FAILED=false
+    # A re-run on a Pi installed before the memory controller was on:
+    # `compose up` keeps a container whose config did not change, limit or
+    # not. Every service in this compose project has a limit, so Memory=0
+    # marks a container to drop. Only now, with the images pulled, so a
+    # failed pull leaves a working player alone.
+    _unlimited=0
+    for _c in $(docker compose ps -aq 2>/dev/null || true); do
+        if [[ "$(docker inspect "$_c" --format '{{.HostConfig.Memory}}' 2>/dev/null || true)" == "0" ]]; then
+            docker rm -f "$_c" >/dev/null
+            _unlimited=$((_unlimited + 1))
+        fi
+    done
+    if (( _unlimited > 0 )); then
+        echo "Removed $_unlimited container(s) created without a memory limit"
+        if systemctl is-active --quiet snapclient.service 2>/dev/null; then
+            systemctl restart snapclient.service \
+                || echo "WARNING: could not restart snapclient.service; the player starts again on reboot"
+        fi
+    fi
 fi
 echo ""
 

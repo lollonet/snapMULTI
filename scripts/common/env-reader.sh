@@ -35,9 +35,9 @@
 # always been the de-facto value (matches what `bash -a; source file; echo
 # $X` would yield).
 #
-# Sourced by: scripts/common/play-smoke-tone.sh, scripts/smoke/check_system.sh,
-# scripts/smoke/check_mounts.sh, scripts/smoke/check_qos.sh,
-# scripts/diagnostic.sh (post v0.8.x SSOT-extraction track).
+# Sourced by: scripts/deploy.sh, scripts/device-smoke.sh (and so every
+# scripts/smoke/check_*.sh module it loads), scripts/common/play-smoke-tone.sh,
+# scripts/diagnostic.sh.
 
 # NB: `set -euo pipefail` intentionally omitted — this is a function library
 # sourced into callers that already manage their own error mode. Every error
@@ -108,4 +108,39 @@ env_get() {
             printf '%s' "$raw" | tr -d '\r[:space:]'
             ;;
     esac
+}
+
+# env_set KEY VALUE FILE — set KEY=VALUE in a `.env`-style file: replace
+# every `KEY=` line, or append one when there is none (a missing file is
+# created). VALUE is written verbatim, so `|`, `&`, `\` and `/` need no
+# escaping. The new content is written to a temp file next to FILE and
+# renamed over it, so a failed write leaves FILE as it was; an existing
+# file keeps its mode and owner.
+# Invalid KEY or failed write → rc 1, file untouched.
+env_set() {
+    local key="$1" value="$2" file="$3" tmp rc=0
+    if [[ ! "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+        echo "env_set: invalid key '$key' (must match [A-Za-z_][A-Za-z0-9_]*)" >&2
+        return 1
+    fi
+    if [[ ! -f "$file" ]]; then
+        { printf '%s=%s\n' "$key" "$value" > "$file"; } 2>/dev/null
+        return
+    fi
+    tmp=$(mktemp "$file.XXXXXX" 2>/dev/null) || return 1
+    if cp -p "$file" "$tmp" 2>/dev/null || cp "$file" "$tmp" 2>/dev/null; then
+        KEY="$key" VALUE="$value" awk '
+            BEGIN { k = ENVIRON["KEY"] "="; v = ENVIRON["VALUE"] }
+            index($0, k) == 1 { print k v; found = 1; next }
+            { print }
+            END { if (!found) print k v }
+        ' "$file" > "$tmp" || rc=1
+    else
+        rc=1
+    fi
+    if (( rc == 0 )); then
+        mv -f "$tmp" "$file" 2>/dev/null || rc=1
+    fi
+    (( rc == 0 )) || rm -f "$tmp"
+    return "$rc"
 }

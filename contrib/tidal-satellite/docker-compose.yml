@@ -48,7 +48,11 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 5s
+      start_period: 15s
+      # Probe every 2 s during start_period instead of waiting for the
+      # first 30 s interval: tidal-connect waits on service_healthy here.
+      # Needs Docker Engine 25+ (older engines ignore the key).
+      start_interval: 2s
     deploy:
       resources:
         limits:
@@ -91,7 +95,8 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 10s
+      start_period: 30s
+      start_interval: 2s
     deploy:
       resources:
         limits:

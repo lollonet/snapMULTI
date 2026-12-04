@@ -12,8 +12,8 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=common/logging.sh
-source "${SCRIPT_DIR}/common/logging.sh"
+# shellcheck source=common/unified-log.sh
+source "${SCRIPT_DIR}/common/unified-log.sh"
 
 # Define legacy color names locally: ANSI when stdout is TTY, empty otherwise (set -u safe).
 if [[ -t 1 ]]; then

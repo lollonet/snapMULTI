@@ -4,12 +4,12 @@
 # SNAPMULTI_IMAGE_SET, IMAGE_TAG) introduced in #433.
 #
 # Contracts asserted:
-#   - both files source scripts/common/release-manifest.sh (guarded)
+#   - deploy.sh sources scripts/common/release-manifest.sh unguarded
+#     (it ships next to deploy.sh); setup.sh sources it guarded
 #   - both have a derive_image_tag call to coerce IMAGE_TAG
 #   - both persist SNAPMULTI_RELEASE + SNAPMULTI_IMAGE_SET as REAL keys
 #     (not comments) in the deployed .env
-#   - deploy.sh has an inline fallback shim for derive_image_tag when
-#     the helper is absent (iter-2 codex major)
+#   - deploy.sh keeps no inline copy of derive_image_tag
 
 set -euo pipefail
 
@@ -38,13 +38,8 @@ assert "[[ -f '$DEPLOY' ]]" "deploy.sh exists"
 assert "grep -qE 'source .*common/release-manifest\.sh' '$DEPLOY'" \
     "deploy.sh sources release-manifest.sh"
 
-# Guarded source (iter-2 codex major)
-assert "grep -B3 'source .*common/release-manifest\.sh' '$DEPLOY' | grep -qE '\\[\\[ -f' " \
-    "deploy.sh source guarded by [[ -f ... ]]"
-
-# Inline fallback for derive_image_tag (iter-2 codex major)
-assert "grep -A20 'common/release-manifest\.sh' '$DEPLOY' | grep -qE 'derive_image_tag\\(\\)' " \
-    "deploy.sh has inline derive_image_tag fallback shim"
+assert "! grep -qE 'derive_image_tag\\(\\)' '$DEPLOY'" \
+    "deploy.sh has no inline derive_image_tag copy"
 
 assert "grep -q 'derive_image_tag' '$DEPLOY'" \
     "deploy.sh calls derive_image_tag"

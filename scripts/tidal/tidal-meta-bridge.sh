@@ -11,6 +11,7 @@ METADATA_FILE="${TIDAL_METADATA_FILE:-/audio/tidal-metadata.json}"
 TMUX_SESSION="speaker"
 POLL_INTERVAL="${TIDAL_META_POLL:-1}"
 PREV_HASH=""
+PREV_OUTPUT=""
 
 # Wait for speaker_controller_application tmux session
 wait_for_tmux() {
@@ -110,10 +111,13 @@ while true; do
         continue
     }
 
-    if [[ -z "$OUTPUT" ]]; then
+    # An unchanged pane (idle, paused) cannot change the metadata: skip
+    # the parse and its subshells.
+    if [[ -z "$OUTPUT" || "$OUTPUT" == "$PREV_OUTPUT" ]]; then
         sleep "$POLL_INTERVAL"
         continue
     fi
+    PREV_OUTPUT="$OUTPUT"
 
     # Parse playback state (PLAYING, PAUSED, IDLE, BUFFERING)
     STATE="IDLE"
