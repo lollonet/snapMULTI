@@ -1380,11 +1380,13 @@ install_snapmulti_state_restore() {
     bk_dir="$(dirname "$backup_src")"
     # The backup script sources the boot-partition write protocol from
     # /usr/local/lib/snapmulti; install it before the units can fire.
-    if [[ ! -f "$bk_dir/boot-write.sh" ]]; then
-        error "boot-write.sh missing next to $backup_src — the state backup cannot run without it"
-        exit 1
+    # The backup is optional: a bundle without the library skips it.
+    if [[ -f "$bk_dir/boot-write.sh" ]]; then
+        install -D -m 0644 "$bk_dir/boot-write.sh" /usr/local/lib/snapmulti/boot-write.sh
+    elif grep -q 'boot-write\.sh' "$backup_src"; then
+        warn "boot-write.sh missing next to $backup_src — state changes will NOT be backed up to boot partition"
+        return 0
     fi
-    install -D -m 0644 "$bk_dir/boot-write.sh" /usr/local/lib/snapmulti/boot-write.sh
     install -m 0755 "$backup_src" "$backup_dst"
     ok "Installed $backup_dst"
 

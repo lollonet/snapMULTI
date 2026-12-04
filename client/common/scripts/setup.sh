@@ -1060,16 +1060,6 @@ if [ -n "$BOOT_CONFIG" ]; then
         echo "  cmdline.txt enables it. Reboot, then run setup.sh again." >&2
         exit 1
     fi
-    # A re-run on a Pi installed before the controller was on: `compose up`
-    # keeps a container whose config did not change, limit or not. Every
-    # service in the client compose file has a limit, so Memory=0 marks a
-    # container to drop; snapclient.service recreates it with the limit.
-    for _c in snapclient audio-visualizer fb-display; do
-        if [[ "$(docker inspect "$_c" --format '{{.HostConfig.Memory}}' 2>/dev/null || true)" == "0" ]]; then
-            echo "Removing $_c (created without a memory limit; recreated on start)"
-            docker rm -f "$_c" >/dev/null
-        fi
-    done
 else
     echo "ERROR: Could not find boot config (config.txt)."
     echo "  Audio HAT overlay and display settings cannot be applied."
@@ -1769,6 +1759,25 @@ if ! pull_compose_images log_progress 1024; then
     PULL_FAILED=true
 else
     PULL_FAILED=false
+    # A re-run on a Pi installed before the memory controller was on:
+    # `compose up` keeps a container whose config did not change, limit or
+    # not. Every service in this compose project has a limit, so Memory=0
+    # marks a container to drop. Only now, with the images pulled, so a
+    # failed pull leaves a working player alone.
+    _unlimited=0
+    for _c in $(docker compose ps -aq 2>/dev/null || true); do
+        if [[ "$(docker inspect "$_c" --format '{{.HostConfig.Memory}}' 2>/dev/null || true)" == "0" ]]; then
+            docker rm -f "$_c" >/dev/null
+            _unlimited=$((_unlimited + 1))
+        fi
+    done
+    if (( _unlimited > 0 )); then
+        echo "Removed $_unlimited container(s) created without a memory limit"
+        if systemctl is-active --quiet snapclient.service 2>/dev/null; then
+            systemctl restart snapclient.service \
+                || echo "WARNING: could not restart snapclient.service; the player starts again on reboot"
+        fi
+    fi
 fi
 echo ""
 

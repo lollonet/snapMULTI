@@ -67,6 +67,15 @@ assert_eq "$rc" "1" "missing file → rc 1"
 [[ ! -e "$TMP/none.txt" ]] && ok "missing file not created" || ko "missing file was created"
 
 echo
+echo "=== unguarded call under set -e ==="
+printf 'hdmi_group=2\n' > "$CFG"
+rc=0
+bash -euc 'source "$1"; config_txt_disable "$2" "otg_mode=1" "x"' _ \
+    "$SCRIPT_DIR/../scripts/common/config-txt.sh" "$CFG" || rc=$?
+assert_eq "$rc" "1" "no match → rc 1, not the awk status"
+assert_eq "$(ls "$TMP" | wc -l | tr -d ' ')" "1" "no match: no temp file left behind"
+
+echo
 echo "=== failed write ==="
 printf 'otg_mode=1\ndtoverlay=dwc2,dr_mode=host\n' > "$CFG"
 before=$(cat "$CFG")

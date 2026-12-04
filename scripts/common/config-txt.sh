@@ -27,13 +27,13 @@ _config_txt_rewrite() {
     # cp -p gives the temp file FILE's mode and owner; FAT has neither, and
     # there a plain copy is enough.
     if cp -p "$file" "$tmp" 2>/dev/null || cp "$file" "$tmp" 2>/dev/null; then
+        rc=0
         PREFIX="$prefix" REPL="$replacement" awk '
             BEGIN { p = ENVIRON["PREFIX"]; r = ENVIRON["REPL"]; n = 0 }
             index($0, p) == 1 { print r substr($0, length(p) + 1); n++; next }
             { print }
             END { exit (n > 0 ? 0 : 3) }
-        ' "$file" > "$tmp"
-        rc=$?
+        ' "$file" > "$tmp" || rc=$?
     else
         rc=2
     fi

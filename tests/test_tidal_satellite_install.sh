@@ -128,6 +128,11 @@ SETUP="$PROJECT_DIR/client/common/scripts/setup.sh"
 # The state backup sources boot-write.sh from /usr/local/lib/snapmulti:
 # deploy.sh must install it before the backup script and its units.
 lib_line=$(grep -nF 'install -D -m 0644 "$bk_dir/boot-write.sh" /usr/local/lib/snapmulti/boot-write.sh' "$DEPLOY" | head -1 | cut -d: -f1)
+if [[ "$(grep -A3 -F "elif grep -q 'boot-write\\.sh' \"\$backup_src\"; then" "$DEPLOY")" == *'return 0'* ]]; then
+    ok "deploy.sh skips the state backup when a bundle lacks boot-write.sh"
+else
+    ko "deploy.sh must skip, not abort, when a bundle lacks boot-write.sh"
+fi
 bk_line=$(grep -nF 'install -m 0755 "$backup_src" "$backup_dst"' "$DEPLOY" | head -1 | cut -d: -f1)
 if [[ -n "$lib_line" && -n "$bk_line" && "$lib_line" -lt "$bk_line" ]]; then
     ok "deploy.sh installs boot-write.sh before the state backup"
@@ -143,10 +148,13 @@ for f in "$DEPLOY" "$SETUP"; do
         ok "${f##*/} always runs cmdline_ensure_memory_cgroup"
     fi
 done
-if grep -qF "docker inspect \"\$_c\" --format '{{.HostConfig.Memory}}'" "$SETUP"; then
-    ok "setup.sh drops client containers created without a memory limit"
+pull_line=$(grep -n 'pull_compose_images log_progress' "$SETUP" | head -1 | cut -d: -f1)
+drop_line=$(grep -nF "docker inspect \"\$_c\" --format '{{.HostConfig.Memory}}'" "$SETUP" | head -1 | cut -d: -f1)
+if [[ -n "$pull_line" && -n "$drop_line" && "$drop_line" -gt "$pull_line" ]] \
+    && grep -qF 'for _c in $(docker compose ps -aq' "$SETUP"; then
+    ok "setup.sh drops its unlimited containers only after the pull"
 else
-    ko "setup.sh does not drop client containers created without a memory limit"
+    ko "setup.sh must drop unlimited containers of its own project, after the pull (pull=$pull_line drop=$drop_line)"
 fi
 if grep -qF 'install -D -m 644 "$COMMON_MODULE_DIR/env-reader.sh" "$INSTALL_DIR/scripts/common/env-reader.sh"' "$SETUP"; then
     ok "setup.sh installs env-reader.sh for display-detect.sh"
