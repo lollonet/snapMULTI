@@ -2,7 +2,7 @@
 # Single local quality gate: the checks CI runs, in order, stopping at the
 # first failure. A missing tool is an error, never a skip.
 #
-#   1. docker compose config   (offline, --env-file .env.example)
+#   1. docker compose config   (offline, --env-file /dev/null: no env file read)
 #   2. shellcheck              (same file sets as validate.yml)
 #   3. hadolint                (server + client Dockerfiles)
 #   4. ruff check + format     (Python paths of CONTROL.yaml)
@@ -60,8 +60,12 @@ echo "ruff $(ruff --version | sed 's/^ruff //')"
 echo "hadolint $(hadolint --version | sed 's/^.* //')"
 shellcheck --version | sed -n 2p
 
-step "docker compose config (offline, .env.example)"
-docker compose --env-file .env.example config --quiet
+# Every ${VAR} in docker-compose.yml has a default and the file has no
+# env_file/include, so an empty env file is the whole contract: the gate reads
+# no project or service env file. (An explicit --env-file also stops Compose
+# from loading ./.env.)
+step "docker compose config (offline, no env file)"
+docker compose --env-file /dev/null config --quiet
 
 step "shellcheck"
 SC_FILES=()

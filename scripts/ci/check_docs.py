@@ -6,8 +6,9 @@ docs/**/*.md. Three checks:
 1. A relative Markdown link outside fenced code points at an existing file.
 2. A repo path cited in inline code or in a fenced block exists. Cited means
    it starts with scripts/, tests/, .github/, docker/, client/, docs/,
-   contrib/ or is CONTROL.yaml, CHANGELOG.md, docker-compose.yml or
-   .env.example. Placeholders (<...>, *, $, {...}, ...) and absolute paths on
+   contrib/ or is CONTROL.yaml, CHANGELOG.md or docker-compose.yml.
+   Env files (.env, .env.example, ...) are never touched, not even to see
+   whether they exist: a cited or linked .env* path is skipped. Placeholders (<...>, *, $, {...}, ...) and absolute paths on
    the Pi (/etc/, /opt/, /boot/, ...) are not repo paths and are skipped.
    docs/adr/ and docs/decisions/ are history: they name files that were
    deleted later or that live upstream, so only their links are checked.
@@ -43,7 +44,7 @@ PATH_PREFIXES = (
     "docs/",
     "contrib/",
 )
-PATH_FILES = ("CONTROL.yaml", "CHANGELOG.md", "docker-compose.yml", ".env.example")
+PATH_FILES = ("CONTROL.yaml", "CHANGELOG.md", "docker-compose.yml")
 HISTORICAL_DIRS = ("docs/adr/", "docs/decisions/")
 # Cited in the docs but not files of the repository: client/VERSION is written
 # on the device when the SD card is prepared, client/Docker is an install mode.
@@ -88,13 +89,18 @@ def link_targets(line):
     return targets
 
 
+def is_env_file(path):
+    """Env files are never read or probed by any check, so they are skipped."""
+    return path.rstrip("/").rsplit("/", 1)[-1].startswith(".env")
+
+
 def link_is_broken(root, doc, target):
     if SCHEME.match(target) or target.startswith("#"):
         return False
     if LINK_PLACEHOLDER_CHARS & set(target):
         return False
     path = unquote(re.split(r"[#?]", target, maxsplit=1)[0])
-    if not path:
+    if not path or is_env_file(path):
         return False
     base = root if path.startswith("/") else doc.parent
     return not (base / path.lstrip("/")).exists()
@@ -117,7 +123,7 @@ def repo_path(raw, in_fence):
         return None
     token = re.split(r"[:#]", token, maxsplit=1)[0].rstrip(".,")
     token = token.removeprefix("./")
-    if token in NOT_PATHS:
+    if token in NOT_PATHS or is_env_file(token):
         return None
     if token not in PATH_FILES and not token.startswith(PATH_PREFIXES):
         return None

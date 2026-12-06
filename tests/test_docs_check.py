@@ -80,3 +80,20 @@ def test_placeholders_fences_and_history_are_not_errors(tree):
         )
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_env_files_are_never_probed(tree):
+    # Neither file exists in the tree; citing or linking an env file is not an
+    # error because the check must not touch env files at all.
+    result = check(
+        tree(
+            **{
+                "CLAUDE.md": (
+                    "# Rules\n"
+                    "Copy `.env.example` or `client/common/.env.example`.\n"
+                    "See [template](client/common/.env.example).\n"
+                )
+            }
+        )
+    )
+    assert result.returncode == 0, result.stderr

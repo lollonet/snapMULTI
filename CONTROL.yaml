@@ -51,7 +51,7 @@ quality:
     - name: gate
       command: "scripts/ci/gate.sh"
     - name: docker-compose-syntax
-      command: "docker compose --env-file .env.example config --quiet"
+      command: "docker compose --env-file /dev/null config --quiet"
     - name: shellcheck
       command: "shellcheck -x -S warning scripts/**/*.sh"
     - name: ruff-check

@@ -84,9 +84,9 @@ run_check() {
     fi
 }
 
-# Docker compose syntax
-if command -v docker &> /dev/null && [ -f .env ]; then
-    run_check "Docker compose syntax" "docker compose config --quiet"
+# Docker compose syntax (offline: an empty env file, no project .env is read)
+if command -v docker &> /dev/null && docker compose version >/dev/null 2>&1; then
+    run_check "Docker compose syntax" "docker compose --env-file /dev/null config --quiet"
 fi
 
 # Shellcheck
