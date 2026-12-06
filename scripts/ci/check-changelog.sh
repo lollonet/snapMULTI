@@ -76,18 +76,25 @@ if [ -z "$changed" ]; then
     exit 0
 fi
 
+# No here-documents or here-strings in this guard. Bash 3.2 writes them to a
+# temporary file; when that write fails the input is empty, the loop never
+# runs and the guard passes. Pipelines do not have that gap: a failing one
+# stops the script under set -e. The loop lives in a function, because bash
+# 3.2 misparses a case statement inside $( ).
+list_code_files() {
+    while IFS= read -r file; do
+        case "$file" in
+            CHANGELOG.md | CHANGELOG-ARCHIVE.md | *.md | docs/* | LICENSE* | */LICENSE*) ;;
+            *) printf '  %s\n' "$file" ;;
+        esac
+    done
+}
+code_files="$(printf '%s\n' "$changed" | list_code_files)"
+changelog_lines="$(printf '%s\n' "$changed" | while IFS= read -r file; do
+    if [ "$file" = "CHANGELOG.md" ]; then echo "changed"; fi
+done)"
 changelog_changed=0
-code_files=""
-while IFS= read -r file; do
-    case "$file" in
-        CHANGELOG.md) changelog_changed=1 ;;
-        CHANGELOG-ARCHIVE.md | *.md | docs/* | LICENSE* | */LICENSE*) ;;
-        *) code_files="${code_files}  ${file}
-" ;;
-    esac
-done <<EOF_FILES
-$changed
-EOF_FILES
+if [ -n "$changelog_lines" ]; then changelog_changed=1; fi
 
 if [ -z "$code_files" ]; then
     echo "check-changelog: documentation-only change, no entry needed"
@@ -100,14 +107,15 @@ fi
 
 messages="$(git log --format=%B "${merge_base}..HEAD")"
 opt_out='^[[:space:]]*Changelog:[[:space:]]*none[[:space:]]*\([^)[:space:]][^)]*\)[[:space:]]*$'
-if grep -Eq "$opt_out" <<<"$messages"; then
+justified="$(printf '%s\n' "$messages" | grep -E "$opt_out" || true)"
+if [ -n "$justified" ]; then
     echo "check-changelog: no CHANGELOG.md change, justified by a 'Changelog: none (...)' commit line"
     exit 0
 fi
 
 {
     echo "ERROR: code changed against $base_ref but CHANGELOG.md did not:"
-    printf '%s' "$code_files"
+    printf '%s\n' "$code_files"
     echo "Add an entry under [Unreleased] in CHANGELOG.md, or put a line like"
     echo "  Changelog: none (<reason>)"
     echo "in a commit message of the branch (the reason must not be empty)."

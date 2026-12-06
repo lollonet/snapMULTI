@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Single local quality gate: the checks CI runs, in order, stopping at the
-# first failure. A missing tool is an error, never a skip.
+# first failure. A missing tool is an error, never a skip, and so is a tool
+# whose version differs from the CI pin in validate.yml (shellcheck, hadolint,
+# ruff, Python).
 #
 #   1. docker compose config   (offline, --env-file /dev/null: no env file read)
 #   2. shellcheck              (same file sets as validate.yml)
@@ -56,9 +58,32 @@ fi
 
 cd "$ROOT"
 
-echo "ruff $(ruff --version | sed 's/^ruff //')"
-echo "hadolint $(hadolint --version | sed 's/^.* //')"
-shellcheck --version | sed -n 2p
+# The CI pins live in validate.yml, the only place they are set. A linter of
+# another version reports other findings, so a mismatch stops the gate here
+# rather than giving a local result that CI will not reproduce.
+ci_pin() {
+    sed -nE "$1" "$ROOT/.github/workflows/validate.yml" | head -n 1
+}
+require_pin() { # <tool> <version found> <version pinned in validate.yml>
+    if [ -z "$3" ]; then
+        echo "ERROR: cannot read the $1 pin from .github/workflows/validate.yml" >&2
+        exit 1
+    fi
+    if [ "$2" != "$3" ]; then
+        echo "ERROR: $1 $2 found, CI pins $3 (.github/workflows/validate.yml)" >&2
+        echo "Put $1 $3 first in PATH; the gate does not run other versions." >&2
+        exit 1
+    fi
+    echo "$1 $2 (CI pin)"
+}
+require_pin shellcheck "$(shellcheck --version | sed -n 's/^version: //p')" \
+    "$(ci_pin 's/.*SC_VERSION="v?([0-9][0-9.]*)".*/\1/p')"
+require_pin hadolint "$(hadolint --version | sed 's/^.* //')" \
+    "$(ci_pin 's/.*HL_VERSION="v?([0-9][0-9.]*)".*/\1/p')"
+require_pin ruff "$(ruff --version | awk '{print $2}')" \
+    "$(ci_pin 's/.*pip install ruff==([0-9][0-9.]*).*/\1/p')"
+require_pin python "$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')" \
+    "$(ci_pin "s/.*python-version: '([0-9][0-9.]*)'.*/\\1/p")"
 
 # Every ${VAR} in docker-compose.yml has a default and the file has no
 # env_file/include, so an empty env file is the whole contract: the gate reads

@@ -22,8 +22,9 @@ if [ ! -f "$CI_WORKFLOW" ]; then
 fi
 RUFF_PIN=$(sed -nE 's/.*pip install ruff==([0-9][0-9.]*).*/\1/p' "$CI_WORKFLOW" | head -n 1)
 HADOLINT_PIN=$(sed -nE 's/.*HL_VERSION="v?([0-9][0-9.]*)".*/\1/p' "$CI_WORKFLOW" | head -n 1)
-if [ -z "$RUFF_PIN" ] || [ -z "$HADOLINT_PIN" ]; then
-    printf "${RED}pre-push: cannot read ruff/hadolint pins from %s${NC}\n" "$CI_WORKFLOW" >&2
+SHELLCHECK_PIN=$(sed -nE 's/.*SC_VERSION="v?([0-9][0-9.]*)".*/\1/p' "$CI_WORKFLOW" | head -n 1)
+if [ -z "$RUFF_PIN" ] || [ -z "$HADOLINT_PIN" ] || [ -z "$SHELLCHECK_PIN" ]; then
+    printf "${RED}pre-push: cannot read ruff/hadolint/shellcheck pins from %s${NC}\n" "$CI_WORKFLOW" >&2
     exit 1
 fi
 
@@ -58,9 +59,17 @@ resolve_hadolint() {
 RUFF_CMD=$(resolve_ruff)
 HADOLINT_CMD=$(resolve_hadolint)
 
+# ShellCheck runs only at the pinned version: a newer one reports checks CI
+# does not run (SC2337 and SC2336 in 0.12) and fails the scripts.
+SHELLCHECK_CMD=""
+if command -v shellcheck >/dev/null 2>&1 \
+    && [ "$(shellcheck --version 2>/dev/null | sed -n 's/^version: //p')" = "$SHELLCHECK_PIN" ]; then
+    SHELLCHECK_CMD="shellcheck"
+fi
+
 if [ "${1:-}" = "--print-linters" ]; then
-    printf 'ruff_pin=%s\nhadolint_pin=%s\nruff_cmd=%s\nhadolint_cmd=%s\n' \
-        "$RUFF_PIN" "$HADOLINT_PIN" "$RUFF_CMD" "$HADOLINT_CMD"
+    printf 'ruff_pin=%s\nhadolint_pin=%s\nshellcheck_pin=%s\nruff_cmd=%s\nhadolint_cmd=%s\nshellcheck_cmd=%s\n' \
+        "$RUFF_PIN" "$HADOLINT_PIN" "$SHELLCHECK_PIN" "$RUFF_CMD" "$HADOLINT_CMD" "$SHELLCHECK_CMD"
     exit 0
 fi
 
@@ -90,10 +99,10 @@ if command -v docker &> /dev/null && docker compose version >/dev/null 2>&1; the
 fi
 
 # Shellcheck
-if command -v shellcheck &> /dev/null; then
-    run_check "Shellcheck (scripts)" "shellcheck -x -S warning scripts/*.sh scripts/**/*.sh client/common/scripts/*.sh client/tests/*.sh"
+if [ -n "$SHELLCHECK_CMD" ]; then
+    run_check "Shellcheck (scripts)" "$SHELLCHECK_CMD -x -S warning scripts/*.sh scripts/**/*.sh client/common/scripts/*.sh client/tests/*.sh"
 else
-    printf "${YELLOW}  shellcheck not installed - skipping${NC}\n"
+    printf "${YELLOW}  shellcheck %s unavailable (no matching shellcheck) - skipping${NC}\n" "$SHELLCHECK_PIN"
 fi
 
 # Hadolint

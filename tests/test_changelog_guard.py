@@ -106,3 +106,17 @@ def test_missing_base_ref_fails(repo):
     result = guard(repo, "--base", "no-such-ref")
     assert result.returncode == 1
     assert "no-such-ref" in result.stderr
+
+
+def test_guard_uses_no_here_document_or_here_string():
+    """A here-doc or here-string is written to a temp file on bash 3.2.
+
+    When that write fails the input is empty, and the guard used to pass on
+    empty input. The guard reads its input through pipelines only.
+    """
+    offenders = [
+        (number, line)
+        for number, line in enumerate(SCRIPT.read_text().splitlines(), 1)
+        if not line.lstrip().startswith("#") and "<<" in line
+    ]
+    assert offenders == []

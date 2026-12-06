@@ -35,6 +35,36 @@ def run_gate_without(tmp_path, missing):
     )
 
 
+def test_shellcheck_off_pin_stops_the_gate(tmp_path):
+    """A ShellCheck other than the validate.yml pin stops the gate first."""
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    for tool in TOOLS:
+        stub = stubs / tool
+        if tool == "shellcheck":
+            body = (
+                "#!/bin/sh\n"
+                "printf 'ShellCheck - shell script analysis tool\\n"
+                "version: 0.12.0\\n'\n"
+            )
+        else:
+            body = "#!/bin/sh\nexit 0\n"
+        stub.write_text(body)
+        stub.chmod(0o755)
+    result = subprocess.run(
+        [shutil.which("bash"), str(GATE)],
+        cwd=ROOT,
+        env={"PATH": f"{stubs}:/usr/bin:/bin"},
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 1
+    assert "shellcheck 0.12.0 found, CI pins 0.11.0" in result.stderr
+    assert "==>" not in result.stdout, "no check may run off the pin"
+
+
 @pytest.mark.parametrize("tool", TOOLS)
 def test_missing_tool_fails_and_is_named(tmp_path, tool):
     result = run_gate_without(tmp_path, tool)

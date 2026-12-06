@@ -31,7 +31,7 @@ Italian translations (`*.it.md`) mirror the English docs and must stay in sync.
 - Failure-mode tables, recovery procedures → `docs/TROUBLESHOOTING.md` only
 - README links to docs/ for anything technical — never inline technical details
 - Quality gate changes → update `CONTROL.yaml` + CI workflow + pre-push hook + `scripts/ci/gate.sh` together (see "Quality gate")
-- Linter versions (ruff, hadolint) are pinned only in `.github/workflows/validate.yml`; `scripts/git-hooks/pre-push` reads them from there — bump the pin in validate.yml, never in the hook
+- Linter versions (shellcheck, hadolint, ruff) and the Python version are pinned only in `.github/workflows/validate.yml`; `scripts/ci/gate.sh` and `scripts/git-hooks/pre-push` read them from there — bump the pin in validate.yml, never in the scripts
 
 ## Deployment Targets
 
@@ -192,7 +192,7 @@ ARM-only audio source using `edgecrush3r/tidal-connect` as base image (Raspbian 
 
 ## Quality gate
 
-Run `scripts/ci/gate.sh` before pushing. It stops at the first failure and exits 1 with `ERROR: required tool '<tool>' not found in PATH` if a tool is missing — a missing tool is never skipped. Order: `docker compose --env-file /dev/null config --quiet` (offline; no env file is read, every Compose variable has a default), shellcheck, hadolint, ruff check + format, pytest (`tests/`, `client/tests/`), changelog guard, docs check. Bash 3.2 and 5 both run it. The bash test suites (`tests/test_*.sh`) run in CI only.
+Run `scripts/ci/gate.sh` before pushing. It stops at the first failure and exits 1 with `ERROR: required tool '<tool>' not found in PATH` if a tool is missing — a missing tool is never skipped. A tool at a version other than its CI pin (shellcheck, hadolint, ruff, Python) also stops it, with `ERROR: <tool> <found> found, CI pins <pin>`. Order: `docker compose --env-file /dev/null config --quiet` (offline; no env file is read, every Compose variable has a default), shellcheck, hadolint, ruff check + format, pytest (`tests/`, `client/tests/`), changelog guard, docs check. Bash 3.2 and 5 both run it. The bash test suites (`tests/test_*.sh`) run in CI only.
 
 - **Changelog guard** (`scripts/ci/check-changelog.sh`): a branch that changes code (anything but `*.md`, `docs/**`, `LICENSE*`) must change `CHANGELOG.md`. Otherwise one commit message needs the line `Changelog: none (<reason>)` with a non-empty reason; use it for the second open PR that defers its entry. Base ref: `--base`, `CHANGELOG_BASE_REF` or `GATE_BASE_REF`, else `origin/main`, else `main`. CI runs it on pull requests, except Dependabot's.
 - **Docs check** (`scripts/ci/check-docs.sh`, rules in `scripts/ci/check_docs.py`): over `README*.md`, `CLAUDE.md`, `client/CLAUDE.md` and `docs/**/*.md` it checks that relative links resolve, that cited repo paths (`scripts/`, `tests/`, `.github/`, `docker/`, `client/`, `docs/`, `contrib/`, `CONTROL.yaml`, `CHANGELOG.md`, `docker-compose.yml`) exist (env files are never touched: a cited `.env*` path is not checked), and that `README.md`, `CONTRIBUTING.md` and every `docs/*.md` have a `*.it.md` twin. `docs/adr/` and `docs/decisions/` are history: only their links are checked, and they have no Italian twin.

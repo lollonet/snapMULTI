@@ -44,12 +44,18 @@ jobs:
 
       - name: Install shellcheck
         run: |
-          if ! command -v shellcheck &>/dev/null; then
-            apt-get update && apt-get install -y shellcheck || {
-              echo "ERROR: Failed to install shellcheck"
-              exit 1
-            }
-          fi
+          # Pinned release, not the runner's apt package: the runner image
+          # changes its apt version, and scripts/ci/gate.sh reads this pin and
+          # refuses any other version. Checksum from the release's asset digest.
+          SC_VERSION="v0.11.0"
+          tmp="$(mktemp -d)"
+          curl -fLso "$tmp/shellcheck.tar.xz" \
+            "https://github.com/koalaman/shellcheck/releases/download/${SC_VERSION}/shellcheck-${SC_VERSION}.linux.x86_64.tar.xz"
+          echo "8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198  $tmp/shellcheck.tar.xz" | sha256sum -c -
+          tar -xJf "$tmp/shellcheck.tar.xz" -C "$tmp"
+          sudo install "$tmp/shellcheck-${SC_VERSION}/shellcheck" /usr/local/bin/
+          rm -rf "$tmp"
+          shellcheck --version
 
       - name: Shellcheck scripts
         run: |
