@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **One local gate, a changelog guard and a docs check**. `scripts/ci/gate.sh` runs compose validation (offline, `--env-file .env.example`), shellcheck, hadolint, ruff, pytest, the changelog guard and the docs check in order, stops at the first failure and treats a missing tool as an error. `scripts/ci/check-changelog.sh` fails a branch that changes code without touching `CHANGELOG.md`, unless a commit says `Changelog: none (<reason>)`. `scripts/ci/check-docs.sh` checks relative links, cited repo paths and EN/IT file parity in the docs. `validate.yml` runs the last two (the guard on pull requests only, Dependabot excepted) and ruff now also covers `scripts/ci/`; `CONTROL.yaml` and the pre-push hook follow. New `tests/test_gate.py`, `tests/test_changelog_guard.py`, `tests/test_docs_check.py`.
 - **Tidal satellite from the SD card** (#751). For a server that cannot run Tidal Connect (x86_64), `prepare-sd` now asks an Audio Player for the server's host name or IP. With an answer, the first boot installs `tidal-relay` + `tidal-connect` in `/opt/tidal-satellite` with the player's image set and fails the install if they are not healthy; Enter skips it. The server still needs `COMPOSE_PROFILES=tidal-relay`. On a Pi Zero 2W, or any profile other than Audio Player, the key stops the install at the start. `device-smoke.sh` checks the satellite stack when it is configured. New `tests/test_tidal_satellite_install.sh`.
 
 ### Fixed

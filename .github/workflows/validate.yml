@@ -19,6 +19,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history: the changelog guard needs the merge base with the PR base.
+          fetch-depth: 0
 
       - name: Create dummy .env for validation
         run: |
@@ -172,11 +175,21 @@ jobs:
         run: |
           pip install ruff==0.15.8
           echo "Running ruff check..."
-          ruff check docker/metadata-service/ scripts/meta_*.py tests/
+          ruff check docker/metadata-service/ scripts/meta_*.py scripts/ci/ tests/
           echo "✓ ruff check passed"
           echo "Running ruff format check..."
-          ruff format --check docker/metadata-service/ scripts/meta_*.py tests/
+          ruff format --check docker/metadata-service/ scripts/meta_*.py scripts/ci/ tests/
           echo "✓ ruff format passed"
+
+      - name: Changelog guard
+        # Dependabot bumps carry no changelog entry (admin-merged, see CONTRIBUTING).
+        if: github.event_name == 'pull_request' && github.actor != 'dependabot[bot]'
+        env:
+          GATE_BASE_REF: origin/${{ github.base_ref }}
+        run: bash scripts/ci/check-changelog.sh
+
+      - name: Docs check
+        run: bash scripts/ci/check-docs.sh
 
       - name: Run server Python tests
         run: |

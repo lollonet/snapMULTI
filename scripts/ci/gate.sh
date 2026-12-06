@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# Single local quality gate: the checks CI runs, in order, stopping at the
+# first failure. A missing tool is an error, never a skip.
+#
+#   1. docker compose config   (offline, --env-file .env.example)
+#   2. shellcheck              (same file sets as validate.yml)
+#   3. hadolint                (server + client Dockerfiles)
+#   4. ruff check + format     (Python paths of CONTROL.yaml)
+#   5. pytest                  (tests/ and client/tests/)
+#   6. scripts/ci/check-changelog.sh   (base ref: $GATE_BASE_REF, optional)
+#   7. scripts/ci/check-docs.sh
+#
+# Usage: scripts/ci/gate.sh        (from anywhere; runs at the repo root)
+# Not covered on purpose: Python typecheck (mypy/pyright) and Bash formatting
+# (shfmt) are not used by this project; there are no generated documents to
+# verify. The bash test suites run in CI only (validate.yml).
+# Bash 3.2 (macOS /bin/bash) and Bash 5 compatible.
+
+set -euo pipefail
+
+CURRENT_STEP="preflight"
+on_exit() {
+    local rc=$?
+    if [ "$rc" -ne 0 ]; then
+        echo "gate: FAILED at step: $CURRENT_STEP" >&2
+    fi
+}
+trap on_exit EXIT
+
+require_cmd() {
+    if ! command -v "$1" >/dev/null 2>&1; then
+        echo "ERROR: required tool '$1' not found in PATH" >&2
+        exit 1
+    fi
+}
+
+step() {
+    CURRENT_STEP="$1"
+    echo "==> $1"
+}
+
+src="${BASH_SOURCE[0]}"
+case "$src" in
+    */*) here="${src%/*}" ;;
+    *) here="." ;;
+esac
+ROOT="$(cd "$here/../.." && pwd)"
+
+for tool in git docker shellcheck hadolint ruff pytest python3; do
+    require_cmd "$tool"
+done
+if ! docker compose version >/dev/null 2>&1; then
+    echo "ERROR: required tool 'docker compose' (Compose v2 plugin) not found" >&2
+    exit 1
+fi
+
+cd "$ROOT"
+
+echo "ruff $(ruff --version | sed 's/^ruff //')"
+echo "hadolint $(hadolint --version | sed 's/^.* //')"
+shellcheck --version | sed -n 2p
+
+step "docker compose config (offline, .env.example)"
+docker compose --env-file .env.example config --quiet
+
+step "shellcheck"
+SC_FILES=()
+for f in scripts/*.sh scripts/*/*.sh client/common/scripts/*.sh client/tests/*.sh; do
+    if [ -f "$f" ]; then SC_FILES+=("$f"); fi
+done
+SC_TESTS=()
+for f in tests/test_*.sh; do
+    if [ -f "$f" ]; then SC_TESTS+=("$f"); fi
+done
+if [ "${#SC_FILES[@]}" -eq 0 ] || [ "${#SC_TESTS[@]}" -eq 0 ]; then
+    echo "ERROR: no shell scripts found to check (wrong directory?)" >&2
+    exit 1
+fi
+shellcheck -x -S warning "${SC_FILES[@]}"
+# SC2034 (unused variable) is off for the tests: the eval-inside-assert
+# pattern uses variables the linter cannot trace (see validate.yml).
+shellcheck -x -S warning -e SC2034 "${SC_TESTS[@]}"
+
+step "hadolint"
+DOCKERFILES=()
+for f in Dockerfile.* client/common/docker/*/Dockerfile; do
+    if [ -f "$f" ]; then DOCKERFILES+=("$f"); fi
+done
+if [ "${#DOCKERFILES[@]}" -eq 0 ]; then
+    echo "ERROR: no Dockerfiles found to check (wrong directory?)" >&2
+    exit 1
+fi
+hadolint --config .hadolint.yaml --failure-threshold warning "${DOCKERFILES[@]}"
+
+step "ruff check"
+ruff check docker/metadata-service/ scripts/meta_*.py scripts/ci/ tests/
+step "ruff format --check"
+ruff format --check docker/metadata-service/ scripts/meta_*.py scripts/ci/ tests/
+
+step "pytest tests/"
+pytest tests/ -q --tb=short
+if [ -d client/tests ]; then
+    step "pytest client/tests/"
+    pytest client/tests/ -q --tb=short
+fi
+
+step "changelog guard"
+if [ -n "${GATE_BASE_REF:-}" ]; then
+    "$BASH" scripts/ci/check-changelog.sh --base "$GATE_BASE_REF"
+else
+    "$BASH" scripts/ci/check-changelog.sh
+fi
+
+step "docs check"
+"$BASH" scripts/ci/check-docs.sh
+
+CURRENT_STEP="done"
+echo "gate: all checks passed"

@@ -109,8 +109,8 @@ fi
 
 # Ruff
 if [ -n "$RUFF_CMD" ]; then
-    run_check "Ruff check" "$RUFF_CMD check docker/metadata-service/ scripts/meta_*.py tests/"
-    run_check "Ruff format" "$RUFF_CMD format --check docker/metadata-service/ scripts/meta_*.py tests/"
+    run_check "Ruff check" "$RUFF_CMD check docker/metadata-service/ scripts/meta_*.py scripts/ci/ tests/"
+    run_check "Ruff format" "$RUFF_CMD format --check docker/metadata-service/ scripts/meta_*.py scripts/ci/ tests/"
 else
     printf "${YELLOW}  ruff %s unavailable (no matching ruff, uvx cannot fetch it) - skipping${NC}\n" "$RUFF_PIN"
 fi
@@ -121,6 +121,10 @@ if command -v pytest &> /dev/null; then
 else
     printf "${YELLOW}  pytest not installed - skipping${NC}\n"
 fi
+
+# Changelog guard and docs check (same scripts as validate.yml)
+run_check "Changelog guard" "bash scripts/ci/check-changelog.sh"
+run_check "Docs check" "bash scripts/ci/check-docs.sh"
 
 echo ""
 if [ $FAILED -eq 0 ]; then
