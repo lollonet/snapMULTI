@@ -36,7 +36,7 @@ require_cmd() {
     fi
 }
 
-step() {
+gate_step() {
     CURRENT_STEP="$1"
     echo "==> $1"
 }
@@ -89,10 +89,10 @@ require_pin python "$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:
 # env_file/include, so an empty env file is the whole contract: the gate reads
 # no project or service env file. (An explicit --env-file also stops Compose
 # from loading ./.env.)
-step "docker compose config (offline, no env file)"
+gate_step "docker compose config (offline, no env file)"
 docker compose --env-file /dev/null config --quiet
 
-step "shellcheck"
+gate_step "shellcheck"
 SC_FILES=()
 for f in scripts/*.sh scripts/*/*.sh client/common/scripts/*.sh client/tests/*.sh; do
     if [ -f "$f" ]; then SC_FILES+=("$f"); fi
@@ -110,7 +110,7 @@ shellcheck -x -S warning "${SC_FILES[@]}"
 # pattern uses variables the linter cannot trace (see validate.yml).
 shellcheck -x -S warning -e SC2034 "${SC_TESTS[@]}"
 
-step "hadolint"
+gate_step "hadolint"
 DOCKERFILES=()
 for f in Dockerfile.* client/common/docker/*/Dockerfile; do
     if [ -f "$f" ]; then DOCKERFILES+=("$f"); fi
@@ -121,26 +121,26 @@ if [ "${#DOCKERFILES[@]}" -eq 0 ]; then
 fi
 hadolint --config .hadolint.yaml --failure-threshold warning "${DOCKERFILES[@]}"
 
-step "ruff check"
+gate_step "ruff check"
 ruff check docker/metadata-service/ scripts/meta_*.py scripts/ci/ tests/
-step "ruff format --check"
+gate_step "ruff format --check"
 ruff format --check docker/metadata-service/ scripts/meta_*.py scripts/ci/ tests/
 
-step "pytest tests/"
+gate_step "pytest tests/"
 pytest tests/ -q --tb=short
 if [ -d client/tests ]; then
-    step "pytest client/tests/"
+    gate_step "pytest client/tests/"
     pytest client/tests/ -q --tb=short
 fi
 
-step "changelog guard"
+gate_step "changelog guard"
 if [ -n "${GATE_BASE_REF:-}" ]; then
     "$BASH" scripts/ci/check-changelog.sh --base "$GATE_BASE_REF"
 else
     "$BASH" scripts/ci/check-changelog.sh
 fi
 
-step "docs check"
+gate_step "docs check"
 "$BASH" scripts/ci/check-docs.sh
 
 CURRENT_STEP="done"

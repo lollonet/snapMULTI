@@ -125,7 +125,7 @@ echo "jobs: {}" > "$TMP/nopins/.github/workflows/validate.yml"
 rc=0
 err=$(cd "$TMP/nopins" && PATH="$TOOLS" "$BASH" "$HOOK" --print-linters 2>&1 >/dev/null) || rc=$?
 check "workflow without pins exits non-zero" test "$rc" -ne 0
-check "... saying it cannot read the pins" grep -q 'cannot read ruff/hadolint pins' <<< "$err"
+check "... saying it cannot read the pins" grep -q 'cannot read ruff/hadolint/shellcheck pins' <<< "$err"
 mkdir -p "$TMP/noworkflow"
 rc=0
 err=$(cd "$TMP/noworkflow" && PATH="$TOOLS" "$BASH" "$HOOK" --print-linters 2>&1 >/dev/null) || rc=$?
