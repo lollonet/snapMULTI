@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Pre-push hook - runs CI checks before pushing
 # Mirrors validate.yml gates for local/remote parity, including the
-# pinned ruff and hadolint versions read from validate.yml.
+# pinned ruff, hadolint and shellcheck versions read from validate.yml.
 # Install: ln -sf ../../scripts/git-hooks/pre-push .git/hooks/pre-push
 # Bypass with: git push --no-verify
 # Debug: scripts/git-hooks/pre-push --print-linters
+# Run by hand from a terminal: checks HEAD. Without a terminal on stdin it
+# reads git's ref lines, so redirect </dev/null (or pipe lines) outside git.
 
 set -euo pipefail
 
@@ -22,15 +24,19 @@ if [ ! -f "$CI_WORKFLOW" ]; then
 fi
 RUFF_PIN=$(sed -nE 's/.*pip install ruff==([0-9][0-9.]*).*/\1/p' "$CI_WORKFLOW" | head -n 1)
 HADOLINT_PIN=$(sed -nE 's/.*HL_VERSION="v?([0-9][0-9.]*)".*/\1/p' "$CI_WORKFLOW" | head -n 1)
-if [ -z "$RUFF_PIN" ] || [ -z "$HADOLINT_PIN" ]; then
-    printf "${RED}pre-push: cannot read ruff/hadolint pins from %s${NC}\n" "$CI_WORKFLOW" >&2
+SHELLCHECK_PIN=$(sed -nE 's/.*SC_VERSION="v?([0-9][0-9.]*)".*/\1/p' "$CI_WORKFLOW" | head -n 1)
+if [ -z "$RUFF_PIN" ] || [ -z "$HADOLINT_PIN" ] || [ -z "$SHELLCHECK_PIN" ]; then
+    printf "${RED}pre-push: cannot read ruff/hadolint/shellcheck pins from %s${NC}\n" "$CI_WORKFLOW" >&2
     exit 1
 fi
 
 # Local binary when it already matches the pin, otherwise the pinned
 # version via uvx / Docker if that actually runs (uvx can fetch it, the
-# Docker daemon answers); empty when neither is usable, so the check is
-# skipped with a warning instead of failing the push on a tooling error.
+# Docker daemon answers); empty when neither is usable. ruff and hadolint are
+# then skipped with a warning instead of failing the push on a tooling error.
+# ShellCheck is stricter: an installed ShellCheck of another version with no
+# pinned runner fails the check (see the Shellcheck step), because skipping
+# it would let "All checks passed" hide scripts CI rejects.
 version_core() {
     # "v2.12.0-no-git" -> "2.12.0"
     local v="${1#v}"
@@ -55,13 +61,37 @@ resolve_hadolint() {
     fi
 }
 
+# ShellCheck runs only at the pinned version: a newer one reports checks CI
+# does not run (SC2337 and SC2336 in 0.12) and fails the scripts.
+local_shellcheck_version() {
+    shellcheck --version 2>/dev/null | sed -n 's/^version: //p'
+}
+
+resolve_shellcheck() {
+    if command -v shellcheck >/dev/null 2>&1 \
+        && [ "$(local_shellcheck_version)" = "$SHELLCHECK_PIN" ]; then
+        echo "shellcheck"
+    elif command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+        echo "docker run --rm -v \"\$PWD:/w\" -w /w koalaman/shellcheck:v$SHELLCHECK_PIN"
+    fi
+}
+
 RUFF_CMD=$(resolve_ruff)
 HADOLINT_CMD=$(resolve_hadolint)
+SHELLCHECK_CMD=$(resolve_shellcheck)
 
 if [ "${1:-}" = "--print-linters" ]; then
-    printf 'ruff_pin=%s\nhadolint_pin=%s\nruff_cmd=%s\nhadolint_cmd=%s\n' \
-        "$RUFF_PIN" "$HADOLINT_PIN" "$RUFF_CMD" "$HADOLINT_CMD"
+    printf 'ruff_pin=%s\nhadolint_pin=%s\nshellcheck_pin=%s\nruff_cmd=%s\nhadolint_cmd=%s\nshellcheck_cmd=%s\n' \
+        "$RUFF_PIN" "$HADOLINT_PIN" "$SHELLCHECK_PIN" "$RUFF_CMD" "$HADOLINT_CMD" "$SHELLCHECK_CMD"
     exit 0
+fi
+
+# git sends one "<local ref> <local sha> <remote ref> <remote sha>" line per
+# pushed ref on stdin. Read it before any check can consume it. A terminal
+# (hook run by hand) sends nothing.
+PUSH_REFS=""
+if [ ! -t 0 ]; then
+    PUSH_REFS=$(cat)
 fi
 
 echo "Running pre-push CI checks..."
@@ -84,16 +114,23 @@ run_check() {
     fi
 }
 
-# Docker compose syntax
-if command -v docker &> /dev/null && [ -f .env ]; then
-    run_check "Docker compose syntax" "docker compose config --quiet"
+# Docker compose syntax (offline: an empty env file, no project .env is read)
+if command -v docker &> /dev/null && docker compose version >/dev/null 2>&1; then
+    run_check "Docker compose syntax" "docker compose --env-file /dev/null config --quiet"
 fi
 
 # Shellcheck
-if command -v shellcheck &> /dev/null; then
-    run_check "Shellcheck (scripts)" "shellcheck -x -S warning scripts/*.sh scripts/**/*.sh client/common/scripts/*.sh client/tests/*.sh"
+if [ -n "$SHELLCHECK_CMD" ]; then
+    run_check "Shellcheck (scripts)" "$SHELLCHECK_CMD -x -S warning scripts/*.sh scripts/**/*.sh client/common/scripts/*.sh client/tests/*.sh"
+elif command -v shellcheck >/dev/null 2>&1; then
+    printf "${YELLOW}> Shellcheck (scripts)${NC}\n"
+    printf "${RED}  FAILED${NC}\n"
+    printf "shellcheck %s is installed, CI pins %s, and no pinned runner is available (Docker is not running).\n" \
+        "$(local_shellcheck_version)" "$SHELLCHECK_PIN"
+    printf "Install shellcheck %s or start Docker; the hook does not skip a ShellCheck of another version.\n" "$SHELLCHECK_PIN"
+    FAILED=$((FAILED + 1))
 else
-    printf "${YELLOW}  shellcheck not installed - skipping${NC}\n"
+    printf "${YELLOW}  shellcheck %s unavailable (not installed, Docker not running) - skipping${NC}\n" "$SHELLCHECK_PIN"
 fi
 
 # Hadolint
@@ -109,8 +146,8 @@ fi
 
 # Ruff
 if [ -n "$RUFF_CMD" ]; then
-    run_check "Ruff check" "$RUFF_CMD check docker/metadata-service/ scripts/meta_*.py tests/"
-    run_check "Ruff format" "$RUFF_CMD format --check docker/metadata-service/ scripts/meta_*.py tests/"
+    run_check "Ruff check" "$RUFF_CMD check docker/metadata-service/ scripts/meta_*.py scripts/ci/ tests/"
+    run_check "Ruff format" "$RUFF_CMD format --check docker/metadata-service/ scripts/meta_*.py scripts/ci/ tests/"
 else
     printf "${YELLOW}  ruff %s unavailable (no matching ruff, uvx cannot fetch it) - skipping${NC}\n" "$RUFF_PIN"
 fi
@@ -121,6 +158,34 @@ if command -v pytest &> /dev/null; then
 else
     printf "${YELLOW}  pytest not installed - skipping${NC}\n"
 fi
+
+# Changelog guard: the commits being pushed, with CHANGELOG.md read from the
+# pushed commit, never from the working tree (an uncommitted edit would pass
+# a push that does not carry it). Deletions push nothing and tags are not
+# branch work. Run by hand, with no ref lines, it checks HEAD.
+push_heads() {
+    local sha remote_ref
+    if [ -z "$PUSH_REFS" ]; then
+        echo "HEAD"
+        return
+    fi
+    printf '%s\n' "$PUSH_REFS" | while read -r _ sha remote_ref _; do
+        [ -n "$sha" ] || continue
+        [ -n "${sha//0/}" ] || continue
+        case "$remote_ref" in refs/tags/*) continue ;; esac
+        echo "$sha"
+    done | sort -u
+}
+
+changelog_heads=$(push_heads)
+if [ -n "$changelog_heads" ]; then
+    for head in $changelog_heads; do
+        run_check "Changelog guard ($head)" "bash scripts/ci/check-changelog.sh --head $head"
+    done
+else
+    printf "${YELLOW}  no branch commits pushed - skipping the changelog guard${NC}\n"
+fi
+run_check "Docs check" "bash scripts/ci/check-docs.sh"
 
 echo ""
 if [ $FAILED -eq 0 ]; then
