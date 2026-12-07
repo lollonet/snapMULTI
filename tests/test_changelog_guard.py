@@ -8,13 +8,14 @@ from pathlib import Path
 import pytest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "ci" / "check-changelog.sh"
-# No inherited base ref, and no GIT_DIR & co. from a running git hook.
+# No inherited base or head ref, and no GIT_DIR & co. from a running git hook.
 DROPPED_ENV = (
     "GATE_BASE_REF",
     "CHANGELOG_BASE_REF",
     "GIT_DIR",
     "GIT_WORK_TREE",
     "GIT_INDEX_FILE",
+    "CHANGELOG_HEAD_REF",
 )
 GIT_ENV = {
     **{k: v for k, v in os.environ.items() if k not in DROPPED_ENV},
@@ -58,11 +59,11 @@ def repo(tmp_path):
     return tmp_path
 
 
-def guard(repo, *args):
+def guard(repo, *args, env=None):
     return subprocess.run(
         [shutil.which("bash"), str(SCRIPT), *args],
         cwd=repo,
-        env=GIT_ENV,
+        env={**GIT_ENV, **(env or {})},
         capture_output=True,
         check=False,
         text=True,
@@ -104,6 +105,85 @@ def test_docs_only_without_changelog_passes(repo):
 
 def test_missing_base_ref_fails(repo):
     result = guard(repo, "--base", "no-such-ref")
+    assert result.returncode == 1
+    assert "no-such-ref" in result.stderr
+
+
+def test_renaming_code_into_docs_is_not_documentation(repo):
+    """Rename detection would report only docs/app.sh and pass as docs-only."""
+    (repo / "docs").mkdir()
+    git(repo, "mv", "scripts/app.sh", "docs/app.sh")
+    git(repo, "commit", "-q", "-m", "move app into docs")
+    for args in ((), ("--head", "HEAD")):
+        result = guard(repo, *args)
+        assert result.returncode == 1, args
+        assert "scripts/app.sh" in result.stderr
+
+
+def test_grep_error_is_an_error_not_a_missing_trailer(repo, tmp_path):
+    """grep exit 1 means no trailer; exit 2 or more is a real failure."""
+    commit_code(repo, "change app")
+    stub = tmp_path / "stub"
+    stub.mkdir()
+    (stub / "grep").write_text("#!/bin/sh\nexit 2\n")
+    (stub / "grep").chmod(0o755)
+    result = guard(repo, env={"PATH": f"{stub}{os.pathsep}{os.environ['PATH']}"})
+    assert result.returncode == 1
+    assert "grep failed (exit 2)" in result.stderr
+    assert "code changed against" not in result.stderr
+
+
+def test_head_ref_ignores_an_uncommitted_changelog_edit(repo):
+    """The pushed commit is judged, not the working tree.
+
+    The pre-push hook checks the commit being pushed; an edit that is not
+    committed does not travel with it.
+    """
+    commit_code(repo, "change app")
+    (repo / "CHANGELOG.md").write_text("# Changelog\n- uncommitted entry\n")
+    assert guard(repo).returncode == 0  # work tree mode sees the edit
+    for args, env in (
+        (("--head", "HEAD"), None),
+        ((), {"CHANGELOG_HEAD_REF": "HEAD"}),
+    ):
+        result = guard(repo, *args, env=env)
+        assert result.returncode == 1, (args, env)
+        assert "scripts/app.sh" in result.stderr
+
+
+def test_head_ref_reads_the_committed_changelog(repo):
+    commit_code(repo, "change app")
+    first = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=repo,
+        env=GIT_ENV,
+        capture_output=True,
+        check=True,
+        text=True,
+    ).stdout.strip()
+    commit(repo, "changelog", {"CHANGELOG.md": "# Changelog\n- entry\n"})
+    assert guard(repo, "--head", "HEAD").returncode == 0
+    assert guard(repo, "--head", first).returncode == 1
+
+
+def test_head_ref_uses_only_the_commits_up_to_it(repo):
+    """A 'Changelog: none' line in a later commit does not justify an earlier one."""
+    commit_code(repo, "change app")
+    first = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=repo,
+        env=GIT_ENV,
+        capture_output=True,
+        check=True,
+        text=True,
+    ).stdout.strip()
+    commit(repo, "later\n\nChangelog: none (later commit)", {"README.md": "r\n"})
+    assert guard(repo, "--head", "HEAD").returncode == 0
+    assert guard(repo, "--head", first).returncode == 1
+
+
+def test_missing_head_ref_fails(repo):
+    result = guard(repo, "--head", "no-such-ref")
     assert result.returncode == 1
     assert "no-such-ref" in result.stderr
 

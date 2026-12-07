@@ -97,3 +97,95 @@ def test_env_files_are_never_probed(tree):
         )
     )
     assert result.returncode == 0, result.stderr
+
+
+BROKEN = "# Notes\n[gone](missing.md) and `scripts/nope.sh`.\n"
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "docs/.env.md",
+        "docs/auth.json.md",
+        "docs/credentials.md",
+        "docs/Credentials-notes.md",
+        "docs/my-secret-plan.md",
+        "docs/server.pem.md",
+        "docs/server.key.md",
+        "docs/secrets/plan.md",
+    ],
+)
+def test_sensitive_named_documents_are_skipped_not_read(tree, name):
+    """The filename filter runs before the file is opened.
+
+    The document would fail the check if it were read; being skipped, it
+    neither fails nor needs an Italian twin.
+    """
+    result = check(tree(**{name: BROKEN}))
+    assert result.returncode == 0, result.stderr
+    assert "missing.md" not in result.stderr
+    assert f"skipped {name}" in result.stderr
+    assert "1 skipped" in result.stdout
+
+
+def test_sensitive_named_document_is_not_opened(tree):
+    root = tree(**{"docs/credentials.md": "# Creds\n"})
+    (root / "docs" / "credentials.md").chmod(0)
+    try:
+        result = check(root)
+    finally:
+        (root / "docs" / "credentials.md").chmod(0o644)
+    assert result.returncode == 0, result.stderr
+
+
+def test_symlinked_document_outside_the_repo_is_skipped(tree, tmp_path_factory):
+    outside = tmp_path_factory.mktemp("outside") / "other.md"
+    outside.write_text(BROKEN)
+    root = tree()
+    (root / "docs" / "LINK.md").symlink_to(outside)
+    (root / "docs" / "LINK.it.md").write_text("# Link\n")
+    result = check(root)
+    assert result.returncode == 0, result.stderr
+    assert "missing.md" not in result.stderr
+    assert "skipped docs/LINK.md (symlink)" in result.stderr
+
+
+def test_symlinked_root_document_is_skipped(tree, tmp_path_factory):
+    outside = tmp_path_factory.mktemp("outside") / "claude.md"
+    outside.write_text(BROKEN)
+    root = tree(**{"CLAUDE.md": None})
+    (root / "CLAUDE.md").symlink_to(outside)
+    result = check(root)
+    assert result.returncode == 0, result.stderr
+    assert "skipped CLAUDE.md (symlink)" in result.stderr
+
+
+def test_symlink_to_a_sensitive_file_is_never_read(tree, tmp_path_factory):
+    secret = tmp_path_factory.mktemp("outside") / "auth.json"
+    secret.write_text('{"token": "x"}\n')
+    root = tree()
+    (root / "docs" / "AUTH.md").symlink_to(secret)
+    (root / "docs" / "AUTH.it.md").write_text("# Auth\n")
+    result = check(root)
+    assert result.returncode == 0, result.stderr
+    assert "token" not in result.stdout + result.stderr
+
+
+def test_document_under_a_symlinked_directory_is_skipped(tree, tmp_path_factory):
+    outside = tmp_path_factory.mktemp("outside")
+    (outside / "inner.md").write_text(BROKEN)
+    root = tree()
+    (root / "docs" / "linked").symlink_to(outside, target_is_directory=True)
+    result = check(root)
+    assert result.returncode == 0, result.stderr
+    assert "missing.md" not in result.stderr
+
+
+def test_no_readable_document_left_fails(tree):
+    root = tree(**{name: None for name in ("README.md", "CLAUDE.md")})
+    for doc in list((root / "docs").glob("*.md")) + [root / "README.it.md"]:
+        doc.unlink()
+    (root / "docs" / "secret.md").write_text(BROKEN)
+    result = check(root)
+    assert result.returncode == 1
+    assert "no documents to check" in result.stderr

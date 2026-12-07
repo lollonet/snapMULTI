@@ -19,6 +19,12 @@ docs/**/*.md. Three checks:
    only. Only the presence of the twin is checked, not that the text is in
    sync.
 
+Documents that are never opened: a document whose path has a sensitive
+name (.env*, auth.json, credentials*, *secret*, *.pem, *.key; checked on the
+file and on every directory above it) or that is a symlink, or sits under
+one, is skipped before it is read and reported in the summary. A link could
+otherwise make the check read a file outside the repository.
+
 Documents generated from code: none exist today. scripts/dev/
 regenerate-smoke-tones.sh generates audio fixtures (WAV), not Markdown. If a
 generated document is added, regenerate it in scripts/ci/gate.sh and verify
@@ -87,6 +93,32 @@ def link_targets(line):
     if definition:
         targets.append(definition.group(1))
     return targets
+
+
+def is_sensitive_name(name):
+    """Names that may hold secrets: never opened, whatever their content."""
+    # Every document ends in .md: test the name without it too, so that
+    # "server.key.md" and "auth.json.md" match *.key and auth.json.
+    lowered = name.lower().removesuffix(".md")
+    return (
+        lowered.startswith((".env", "credentials"))
+        or lowered == "auth.json"
+        or "secret" in lowered
+        or lowered.endswith((".pem", ".key"))
+    )
+
+
+def skip_reason(root, path):
+    """Why a discovered document must not be opened, or None if it may be."""
+    rel = path.relative_to(root)
+    if any(is_sensitive_name(part) for part in rel.parts):
+        return "sensitive name"
+    current = root
+    for part in rel.parts:
+        current = current / part
+        if current.is_symlink():
+            return "symlink"
+    return None
 
 
 def is_env_file(path):
@@ -162,7 +194,7 @@ def parity_errors(root):
     english += sorted(
         path
         for path in (root / "docs").glob("*.md")
-        if not path.name.endswith(".it.md")
+        if not path.name.endswith(".it.md") and skip_reason(root, path) is None
     )
     for path in english:
         twin = path.with_name(path.name[: -len(".md")] + ".it.md")
@@ -173,6 +205,8 @@ def parity_errors(root):
             )
     italian = sorted(root.glob("*.it.md")) + sorted((root / "docs").glob("*.it.md"))
     for path in italian:
+        if skip_reason(root, path) is not None:
+            continue
         original = path.with_name(path.name[: -len(".it.md")] + ".md")
         if not original.is_file():
             errors.append(
@@ -190,8 +224,18 @@ def main(argv):
     if not root.is_dir():
         print(f"ERROR: {root} is not a directory", file=sys.stderr)
         return 2
-    docs = [root / name for name in ROOT_DOCS if (root / name).is_file()]
-    docs += sorted((root / "docs").glob("**/*.md"))
+    discovered = [root / name for name in ROOT_DOCS if (root / name).is_file()]
+    discovered += sorted((root / "docs").glob("**/*.md"))
+    docs = []
+    skipped = []
+    for path in discovered:
+        reason = skip_reason(root, path)
+        if reason is None:
+            docs.append(path)
+        else:
+            skipped.append(f"{path.relative_to(root).as_posix()} ({reason})")
+    for entry in skipped:
+        print(f"check-docs: skipped {entry}", file=sys.stderr)
     if not docs:
         print(f"ERROR: no documents to check under {root}", file=sys.stderr)
         return 1
@@ -204,7 +248,8 @@ def main(argv):
             print(f"ERROR: {error}", file=sys.stderr)
         print(f"check-docs: {len(errors)} problem(s) found", file=sys.stderr)
         return 1
-    print(f"check-docs: {len(docs)} documents OK")
+    note = f", {len(skipped)} skipped" if skipped else ""
+    print(f"check-docs: {len(docs)} documents OK{note}")
     return 0
 
 
