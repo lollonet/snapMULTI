@@ -128,9 +128,19 @@ list_code_files() {
     done
 }
 code_files="$(printf '%s\n' "$changed" | list_code_files)"
-changelog_lines="$(printf '%s\n' "$changed" | while IFS= read -r file; do
-    if [ "$file" = "CHANGELOG.md" ]; then echo "changed"; fi
-done)"
+# CHANGELOG.md counts as updated only when it is added or modified (not
+# deleted or type-changed) and the diff adds a non-blank line, so deleting or
+# emptying it cannot satisfy the guard. awk prints a marker instead of using
+# its exit status, so a failing git diff (pipefail) is the only error here.
+changelog_added_lines() {
+    git -c core.quotepath=off diff --no-renames --diff-filter=AM -U0 "$@" -- CHANGELOG.md |
+        awk '/^@@/ { body = 1; next } body && /^\+[[:space:]]*[^[:space:]]/ { print "added"; exit }'
+}
+if [ -n "$head_ref" ]; then
+    changelog_lines="$(changelog_added_lines "$merge_base" "$head_commit")"
+else
+    changelog_lines="$(changelog_added_lines "$merge_base")"
+fi
 changelog_changed=0
 if [ -n "$changelog_lines" ]; then changelog_changed=1; fi
 

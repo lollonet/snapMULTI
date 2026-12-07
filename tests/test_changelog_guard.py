@@ -133,6 +133,29 @@ def test_grep_error_is_an_error_not_a_missing_trailer(repo, tmp_path):
     assert "code changed against" not in result.stderr
 
 
+def test_deleting_changelog_does_not_count(repo):
+    commit_code(repo, "change app")
+    git(repo, "rm", "-q", "CHANGELOG.md")
+    result = guard(repo)
+    assert result.returncode == 1
+    assert "scripts/app.sh" in result.stderr
+    git(repo, "commit", "-q", "-m", "drop changelog")
+    for args in ((), ("--head", "HEAD")):
+        result = guard(repo, *args)
+        assert result.returncode == 1, args
+        assert "CHANGELOG.md updated" not in result.stdout
+
+
+def test_only_removing_changelog_lines_does_not_count(repo):
+    commit(repo, "more history", {"CHANGELOG.md": "# Changelog\n- old\n- older\n"})
+    git(repo, "branch", "-f", "main", "HEAD")
+    commit_code(repo, "change app", {"CHANGELOG.md": "# Changelog\n- old\n\n"})
+    for args in ((), ("--head", "HEAD")):
+        result = guard(repo, *args)
+        assert result.returncode == 1, args
+        assert "CHANGELOG.md updated" not in result.stdout
+
+
 def test_head_ref_ignores_an_uncommitted_changelog_edit(repo):
     """The pushed commit is judged, not the working tree.
 
