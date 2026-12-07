@@ -205,6 +205,20 @@ def test_head_ref_uses_only_the_commits_up_to_it(repo):
     assert guard(repo, "--head", first).returncode == 1
 
 
+def test_large_changelog_diff_does_not_sigpipe(repo):
+    """A diff larger than the pipe buffer must not kill git with SIGPIPE.
+
+    awk has to read the whole diff; exiting at the first added line leaves
+    git writing into a closed pipe and fails the pipeline under pipefail.
+    """
+    entries = "".join(f"- entry {i} {'x' * 60}\n" for i in range(5000))
+    assert len(entries) > 256 * 1024
+    commit_code(repo, "change app", {"CHANGELOG.md": "# Changelog\n" + entries})
+    for args in ((), ("--head", "HEAD")):
+        result = guard(repo, *args)
+        assert result.returncode == 0, (args, result.stderr)
+
+
 def test_missing_head_ref_fails(repo):
     result = guard(repo, "--head", "no-such-ref")
     assert result.returncode == 1
