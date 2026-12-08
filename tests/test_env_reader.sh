@@ -240,6 +240,32 @@ _leftover=("$SANDBOX"/set.env.*)
 [[ -e "${_leftover[0]}" ]] && _left=yes || _left=no
 assert_eq "$_left" "no" "failed write leaves no temp file"
 
+# A missing file is created through a temp file: complete, with the mode a
+# plain `>` gives, or not at all.
+NEW_FILE="$SANDBOX/new.env"
+( umask 022; env_set FRESH 'a|b' "$NEW_FILE" )
+assert_eq "$(cat "$NEW_FILE")" "FRESH=a|b" "missing file is created with the line"
+assert_eq "$(ls -l "$NEW_FILE" | cut -c1-10)" "-rw-r--r--" "new file gets the mode a plain > gives (umask 022)"
+rm -f "$NEW_FILE"
+mv() { return 1; }
+_rc=0
+env_set FRESH lost "$NEW_FILE" || _rc=$?
+unset -f mv
+assert_rc "$_rc" 1 "missing file, failed rename → rc 1"
+[[ -e "$NEW_FILE" ]] && _made=yes || _made=no
+assert_eq "$_made" "no" "failed create leaves no target"
+_leftover=("$SANDBOX"/new.env.*)
+[[ -e "${_leftover[0]}" ]] && _left=yes || _left=no
+assert_eq "$_left" "no" "failed create leaves no temp file"
+mkdir "$SANDBOX/dir.env"
+_rc=0
+env_set FRESH x "$SANDBOX/dir.env" || _rc=$?
+assert_rc "$_rc" 1 "directory target → rc 1"
+assert_eq "$(ls -A "$SANDBOX/dir.env" | wc -l | tr -d ' ')" "0" "directory target is left empty"
+_leftover=("$SANDBOX"/dir.env.*)
+[[ -e "${_leftover[0]}" ]] && _left=yes || _left=no
+assert_eq "$_left" "no" "directory target leaves no temp file"
+
 echo
 echo "=== Migration pinning ==="
 # Pin that the five low-risk consumers actually wire env_get into their

@@ -114,8 +114,9 @@ env_get() {
 # every `KEY=` line, or append one when there is none (a missing file is
 # created). VALUE is written verbatim, so `|`, `&`, `\` and `/` need no
 # escaping. The new content is written to a temp file next to FILE and
-# renamed over it, so a failed write leaves FILE as it was; an existing
-# file keeps its mode and owner.
+# renamed over it, so a failed write leaves FILE as it was (or still
+# missing). An existing file keeps its mode and owner; a new one gets the
+# mode a plain `>` would give it.
 # Invalid KEY or failed write → rc 1, file untouched.
 env_set() {
     local key="$1" value="$2" file="$3" tmp rc=0
@@ -123,9 +124,17 @@ env_set() {
         echo "env_set: invalid key '$key' (must match [A-Za-z_][A-Za-z0-9_]*)" >&2
         return 1
     fi
+    # mv would put the temp file inside a directory instead of failing.
+    [[ ! -d "$file" ]] || return 1
     if [[ ! -f "$file" ]]; then
-        { printf '%s=%s\n' "$key" "$value" > "$file"; } 2>/dev/null
-        return
+        tmp=$(mktemp "$file.XXXXXX" 2>/dev/null) || return 1
+        # `=rw` without a "who" applies the umask (mktemp creates 0600).
+        if { printf '%s=%s\n' "$key" "$value" > "$tmp"; } 2>/dev/null \
+            && chmod '=rw' "$tmp" && mv -f "$tmp" "$file" 2>/dev/null; then
+            return 0
+        fi
+        rm -f "$tmp"
+        return 1
     fi
     tmp=$(mktemp "$file.XXXXXX" 2>/dev/null) || return 1
     if cp -p "$file" "$tmp" 2>/dev/null || cp "$file" "$tmp" 2>/dev/null; then

@@ -185,12 +185,22 @@ CLIENT_DIR="$(detect_dir "$CLIENT_DIR" snapclient /opt/snapclient "${SCRIPT_DIR}
 # written only when a server was named, so finding it is the intent.
 # SATELLITE_ROOT relocates the install for the test suite.
 SATELLITE_ROOT="${SATELLITE_ROOT:-/opt/tidal-satellite}"
-SATELLITE_DIR="$(detect_dir "" tidal-connect "$SATELLITE_ROOT/contrib/tidal-satellite" || true)"
-# The .env is the intent: with it, a missing or invalid compose file is a
-# broken install, not "no satellite".
+# The .env is the intent: with it, the compose file must exist and define
+# tidal-connect according to Compose, which accepts any indentation. A
+# file Compose rejects (syntax, schema, missing variable) is a broken
+# install, not "no satellite". Compose's own message is not printed: it
+# can quote .env lines and smoke output is published.
+SATELLITE_DIR=""
 SATELLITE_BROKEN="false"
-if [[ -z "$SATELLITE_DIR" && -f "$SATELLITE_ROOT/contrib/tidal-satellite/.env" ]]; then
-    SATELLITE_BROKEN="true"
+_sat_dir="$SATELLITE_ROOT/contrib/tidal-satellite"
+if [[ -f "$_sat_dir/.env" ]]; then
+    if [[ -f "$_sat_dir/docker-compose.yml" ]] \
+        && _sat_services="$(docker compose -f "$_sat_dir/docker-compose.yml" config --services 2>/dev/null)" \
+        && grep -qx 'tidal-connect' <<<"$_sat_services"; then
+        SATELLITE_DIR="$_sat_dir"
+    else
+        SATELLITE_BROKEN="true"
+    fi
 fi
 NATIVE_CLIENT_DIR=""
 INSTALL_TYPE_NATIVE_CLIENT="false"
@@ -211,6 +221,9 @@ if [[ "$MODE" == "auto" ]]; then
     elif [[ -n "$CLIENT_DIR" ]]; then
         MODE="client"
     else
+        if [[ "$SATELLITE_BROKEN" == "true" ]]; then
+            error "tidal-satellite: $SATELLITE_ROOT has a .env but its compose file is missing or invalid"
+        fi
         error "No snapMULTI installation found"
         exit 1
     fi

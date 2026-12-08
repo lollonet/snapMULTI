@@ -53,8 +53,22 @@ assert 'grep -qE "HAT_DETECTION_SOURCE.*==.*eeprom.*\\|\\|.*HAT_DETECTION_SOURCE
 # 3-4. The factory line is commented out through config-txt.sh, which
 #    matches only lines starting with `dtparam=audio=on` and is
 #    idempotent (tests/test_config_txt.sh covers both).
-assert 'grep -qF "config_txt_disable \"\$BOOT_CONFIG\" \"dtparam=audio=on\"" "$SETUP"' \
-    "factory dtparam=audio=on is commented out via config_txt_disable"
+# Run the gated block itself: a commented-out call must fail here.
+audio_if=$(sed -n '/^    if \[ -n "\$HAT_OVERLAY" \] && \[\[ "\$HAT_DETECTION_SOURCE"/,/^    fi$/p' "$SETUP")
+BOOT_CONFIG="$(mktemp)"
+trap 'rm -f "$BOOT_CONFIG"' EXIT
+# shellcheck source=../scripts/common/config-txt.sh
+source "$SCRIPT_DIR/../scripts/common/config-txt.sh"
+audio_line() {  # HAT_DETECTION_SOURCE — first line after running the block
+    echo "dtparam=audio=on" > "$BOOT_CONFIG"
+    HAT_OVERLAY=hifiberry-dac HAT_DETECTION_SOURCE="$1"
+    eval "$audio_if"
+    head -1 "$BOOT_CONFIG"
+}
+assert '[[ "$(audio_line eeprom)" == "#dtparam=audio=on # disabled"* ]]' \
+    "factory dtparam=audio=on is commented out for a confirmed HAT"
+assert '[[ "$(audio_line usb)" == "dtparam=audio=on" ]]' \
+    "factory dtparam=audio=on is kept without a confirmed HAT"
 
 # 5. The dtparam=audio=off line emitted into the new marker block is also
 #    gated on the same condition (existing invariant — regression guard).

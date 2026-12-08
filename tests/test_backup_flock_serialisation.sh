@@ -79,20 +79,24 @@ printf '#!/bin/sh\nexit 0\n' > "$SBX/bin/flock"
 printf '#!/bin/sh\necho "$*" >> "%s/logger"\n' "$SBX" > "$SBX/bin/logger"
 chmod +x "$SBX/bin/"*
 
-run_writer() {  # $1 = initial state (ro|rw); prints the state after exit
+run_writer() {  # $1 = initial state (ro|rw); prints the state after exit, child status in $SBX/rc
+    local rc=0
     echo "$1" > "$SBX/state"
     : > "$SBX/calls"
     PATH="$SBX/bin:$PATH" BOOT="$SBX/boot" SNAPMULTI_BOOT_LOCK="$SBX/lock" bash -c '
         source "$1"
-        boot_write_lock test || exit 0
+        boot_write_lock test || exit 4
         trap boot_write_restore EXIT
-        boot_write_rw test || exit 0
+        boot_write_rw test || exit 5
         [[ "$(cat "$2")" == rw ]] || exit 3
-    ' _ "$HELPER" "$SBX/state"
+    ' _ "$HELPER" "$SBX/state" || rc=$?
+    echo "$rc" > "$SBX/rc"
     cat "$SBX/state"
 }
 [[ "$(run_writer ro)" == ro ]] && ok "was ro → back to ro" || ko "was ro → not restored to ro"
+[[ "$(cat "$SBX/rc")" == 0 ]] && ok "was ro: writer saw a rw partition" || ko "was ro: writer exited $(cat "$SBX/rc")"
 [[ "$(run_writer rw)" == rw ]] && ok "was rw (firstboot) → stays rw" || ko "was rw → remounted ro"
+[[ "$(cat "$SBX/rc")" == 0 ]] && ok "was rw: writer saw a rw partition" || ko "was rw: writer exited $(cat "$SBX/rc")"
 grep -q 'remount,ro' "$SBX/calls" && ko "rw start still issued remount,ro" || ok "rw start: no remount,ro issued"
 
 touch "$SBX/stuck"

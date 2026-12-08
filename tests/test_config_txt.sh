@@ -89,6 +89,14 @@ unset -f mv
 assert_eq "$(cat "$CFG")" "$before" "file content untouched"
 assert_eq "$(ls "$TMP" | wc -l | tr -d ' ')" "1" "no temp file left behind"
 
+# Full partition: awk writes part of the content, then fails.
+awk() { printf 'partial'; return 2; }
+rc=0; config_txt_disable "$CFG" "otg_mode=1" "x" || rc=$?
+unset -f awk
+assert_eq "$rc" "2" "failed content write → rc 2"
+assert_eq "$(cat "$CFG")" "$before" "partial content never replaces the file"
+assert_eq "$(ls "$TMP" | wc -l | tr -d ' ')" "1" "no temp file left behind"
+
 echo
 echo "Results: $pass passed, $fail failed"
 exit $(( fail > 0 ? 1 : 0 ))
