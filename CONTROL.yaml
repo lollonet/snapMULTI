@@ -30,7 +30,7 @@ quality:
       paths: ["scripts/**/*.sh"]
     python:
       tool: ruff
-      paths: ["docker/metadata-service/", "scripts/meta_*.py", "tests/"]
+      paths: ["docker/metadata-service/", "scripts/meta_*.py", "scripts/ci/", "tests/"]
       exclude: ["patches/"]
     docker:
       tool: hadolint
@@ -40,19 +40,29 @@ quality:
   formatting:
     python:
       tool: ruff
-      paths: ["docker/metadata-service/", "scripts/meta_*.py", "tests/"]
+      paths: ["docker/metadata-service/", "scripts/meta_*.py", "scripts/ci/", "tests/"]
       exclude: ["patches/"]
 
   validation:
+    # scripts/ci/gate.sh runs every check below, fail-fast, in this order
+    # (plus client/tests and the changelog and docs checks). Not applicable
+    # here: Python typecheck (mypy/pyright), Bash formatting (shfmt), and
+    # generated-document checks (no Markdown is generated from code).
+    - name: gate
+      command: "scripts/ci/gate.sh"
     - name: docker-compose-syntax
-      command: "docker compose config --quiet"
+      command: "docker compose --env-file /dev/null config --quiet"
     - name: shellcheck
       command: "shellcheck -x -S warning scripts/**/*.sh"
     - name: ruff-check
-      command: "ruff check docker/metadata-service/ scripts/meta_*.py tests/"
+      command: "ruff check docker/metadata-service/ scripts/meta_*.py scripts/ci/ tests/"
     - name: ruff-format
-      command: "ruff format --check docker/metadata-service/ scripts/meta_*.py tests/"
+      command: "ruff format --check docker/metadata-service/ scripts/meta_*.py scripts/ci/ tests/"
     - name: hadolint
       command: "hadolint --config .hadolint.yaml Dockerfile.*"
     - name: pytest
       command: "pytest tests/ -v --tb=short"
+    - name: changelog-guard
+      command: "scripts/ci/check-changelog.sh"
+    - name: docs-check
+      command: "scripts/ci/check-docs.sh"

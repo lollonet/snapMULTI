@@ -462,13 +462,40 @@ class TestComputeLayout:
 class TestGetLanIp:
     """Test LAN IP detection."""
 
-    def test_returns_ip_string(self):
+    def test_returns_ip_string(self, monkeypatch):
+        """The default-route probe reports the local address of its socket.
+
+        A UDP connect() to 8.8.8.8 sends no packet but needs a route, so the
+        real probe would depend on the host's network. The socket is faked:
+        the test checks the probe target and that its address is returned.
+        """
+        import socket
+
+        probes = []
+
+        class _RouteProbe:
+            def __init__(self, *a, **kw):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def settimeout(self, _timeout):
+                pass
+
+            def connect(self, addr):
+                probes.append(addr)
+
+            def getsockname(self):
+                return ("192.0.2.10", 0)
+
+        monkeypatch.setattr(socket, "socket", _RouteProbe)
         ip = fb_display._get_lan_ip()
-        parts = ip.split(".")
-        assert len(parts) == 4
-        for part in parts:
-            assert part.isdigit()
-            assert 0 <= int(part) <= 255
+        assert probes == [("8.8.8.8", 80)]
+        assert ip == "192.0.2.10"
 
     def test_fallback_to_hostname_resolution(self, monkeypatch):
         import socket
