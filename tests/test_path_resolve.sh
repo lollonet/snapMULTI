@@ -129,7 +129,7 @@ fi
 echo
 echo "=== Migration pinning — setup.sh ==="
 if grep -qE "source \"\\\$COMMON_MODULE_DIR/path-resolve\\.sh\"" "$SETUP"; then
-    note_pass "setup.sh sources path-resolve.sh (guarded)"
+    note_pass "setup.sh sources path-resolve.sh"
 else
     note_fail "setup.sh does NOT source path-resolve.sh"
 fi
@@ -141,14 +141,17 @@ else
     note_fail "setup.sh expected >=5 helper calls, got $helper_calls"
 fi
 
-# Each call site keeps an inline `for ... candidate in` fallback wrapped
-# in `if declare -F resolve_first_existing_file ... else` — preserves
-# behaviour on legacy stripped bundles that don't ship path-resolve.sh.
+# path-resolve.sh ships with every client bundle: setup.sh fails hard
+# when it is missing (one guard) instead of keeping inline candidate
+# loops at each call site.
 fallback_count=$(grep -cE "declare -F resolve_first_existing_file" "$SETUP" || true)
-if (( fallback_count >= 5 )); then
-    note_pass "setup.sh keeps legacy-fallback wrapper at every helper site (got $fallback_count)"
+# (_mod_candidate is the one directory search that locates path-resolve.sh.)
+inline_loops=$(grep -E "for _[a-z_]*candidate in" "$SETUP" | grep -vc "_mod_candidate" || true)
+if (( fallback_count == 1 && inline_loops == 0 )) \
+   && grep -q 'FATAL: scripts/common/path-resolve.sh not found' "$SETUP"; then
+    note_pass "setup.sh requires path-resolve.sh once, no inline fallback loops"
 else
-    note_fail "setup.sh expected >=5 fallback wrappers, got $fallback_count"
+    note_fail "setup.sh expected one hard guard and no inline loops (guards=$fallback_count loops=$inline_loops)"
 fi
 
 echo

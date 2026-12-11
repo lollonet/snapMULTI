@@ -116,6 +116,17 @@ install_profile_needs_docker() {
     esac
 }
 
+# True for the profile that can run the Tidal satellite
+# (contrib/tidal-satellite): the Docker client stack without a server.
+# A server runs Tidal Connect itself (the `tidal` compose profile);
+# client-native has no Docker.
+install_profile_supports_tidal_satellite() {
+    case "${1:-}" in
+        client) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 # True for profiles that CONFIGURE a music source at install time —
 # `prepare-sd.sh` shows the music-source menu, `firstboot.sh` mounts
 # NFS/SMB or sets up the local library. This is install-time

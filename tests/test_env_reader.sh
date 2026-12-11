@@ -208,6 +208,65 @@ env_get SIMPLE "$ENV_FILE" "" >/dev/null 2>&1 || _rc=$?
 assert_rc "$_rc" 0 "empty strip mode → rc 0 (normalised to default 'trim')"
 
 echo
+echo "=== env_set ==="
+
+SET_FILE="$SANDBOX/set.env"
+printf 'A=1\nB=keep\nA=2\n' > "$SET_FILE"
+env_set A 'v|w&z\q/' "$SET_FILE"
+assert_eq "$(sed -n 1p "$SET_FILE")" 'A=v|w&z\q/' "replaces the value verbatim (| & \\ / need no escaping)"
+assert_eq "$(sed -n 3p "$SET_FILE")" 'A=v|w&z\q/' "replaces every KEY= line"
+assert_eq "$(sed -n 2p "$SET_FILE")" "B=keep" "other keys untouched"
+env_set NEW "x y" "$SET_FILE"
+assert_eq "$(tail -1 "$SET_FILE")" "NEW=x y" "appends a missing key"
+env_set EMPTY_VAL "" "$SET_FILE"
+assert_eq "$(env_get EMPTY_VAL "$SET_FILE" none)" "" "empty value round-trips"
+env_set CREATED 1 "$SANDBOX/created.env"
+assert_eq "$(cat "$SANDBOX/created.env")" "CREATED=1" "creates a missing file"
+_rc=0
+env_set "bad-key" x "$SET_FILE" >/dev/null 2>&1 || _rc=$?
+assert_rc "$_rc" 1 "invalid key → rc 1"
+assert_eq "$(grep -c 'bad-key' "$SET_FILE" || true)" "0" "invalid key leaves the file untouched"
+chmod 640 "$SET_FILE"
+env_set A again "$SET_FILE"
+assert_eq "$(ls -l "$SET_FILE" | cut -c1-10)" "-rw-r-----" "an existing file keeps its mode"
+_before=$(cat "$SET_FILE")
+mv() { return 1; }
+_rc=0
+env_set A lost "$SET_FILE" || _rc=$?
+unset -f mv
+assert_rc "$_rc" 1 "failed rename → rc 1"
+assert_eq "$(cat "$SET_FILE")" "$_before" "failed write leaves the file untouched"
+_leftover=("$SANDBOX"/set.env.*)
+[[ -e "${_leftover[0]}" ]] && _left=yes || _left=no
+assert_eq "$_left" "no" "failed write leaves no temp file"
+
+# A missing file is created through a temp file: complete, with the mode a
+# plain `>` gives, or not at all.
+NEW_FILE="$SANDBOX/new.env"
+( umask 022; env_set FRESH 'a|b' "$NEW_FILE" )
+assert_eq "$(cat "$NEW_FILE")" "FRESH=a|b" "missing file is created with the line"
+assert_eq "$(ls -l "$NEW_FILE" | cut -c1-10)" "-rw-r--r--" "new file gets the mode a plain > gives (umask 022)"
+rm -f "$NEW_FILE"
+mv() { return 1; }
+_rc=0
+env_set FRESH lost "$NEW_FILE" || _rc=$?
+unset -f mv
+assert_rc "$_rc" 1 "missing file, failed rename → rc 1"
+[[ -e "$NEW_FILE" ]] && _made=yes || _made=no
+assert_eq "$_made" "no" "failed create leaves no target"
+_leftover=("$SANDBOX"/new.env.*)
+[[ -e "${_leftover[0]}" ]] && _left=yes || _left=no
+assert_eq "$_left" "no" "failed create leaves no temp file"
+mkdir "$SANDBOX/dir.env"
+_rc=0
+env_set FRESH x "$SANDBOX/dir.env" || _rc=$?
+assert_rc "$_rc" 1 "directory target → rc 1"
+assert_eq "$(ls -A "$SANDBOX/dir.env" | wc -l | tr -d ' ')" "0" "directory target is left empty"
+_leftover=("$SANDBOX"/dir.env.*)
+[[ -e "${_leftover[0]}" ]] && _left=yes || _left=no
+assert_eq "$_left" "no" "directory target leaves no temp file"
+
+echo
 echo "=== Migration pinning ==="
 # Pin that the five low-risk consumers actually wire env_get into their
 # main read path (with a guarded `if declare -F env_get` fallback for

@@ -13,7 +13,7 @@
 # scripts/common/cmdline-manager.sh — the caller is responsible for sourcing
 # cmdline-manager.sh first (both system-tune.sh and ro-mode.sh already do).
 #
-# Logging: prefers ok/warn/info from logging.sh when present; falls back to
+# Logging: prefers ok/warn/info from unified-log.sh when present; falls back to
 # echo so the file is usable in the bare ro-mode CLI context.
 
 if ! declare -F ok    >/dev/null 2>&1; then ok()   { echo "[OK]   $*";   }; fi

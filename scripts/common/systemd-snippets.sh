@@ -20,9 +20,7 @@
 #     re-process `$(...)` or `$VAR` inside it. So the snippet helpers
 #     embed `$(seq …)` and `$$mem` literally — systemd then interprets
 #     them at unit-execution time.
-#   - Helpers take no environment dependencies. The only parameter is
-#     for the mem-drift helper, which is parameterized on container
-#     name and compose project dir.
+#   - Helpers take no parameters and no environment dependencies.
 #
 # Sourced by:
 #   scripts/deploy.sh                          (server unit generator)
@@ -55,22 +53,6 @@ docker_info_ready_execstartpre() {
 avahi_daemon_ready_execstartpre() {
     printf 'ExecStartPre=/bin/bash -c %s' \
         "'for i in \$(seq 1 30); do systemctl is-active --quiet avahi-daemon.service && [[ -S /run/avahi-daemon/socket ]] && break; sleep 1; done; sleep 2'"
-}
-
-# ExecStartPre that detects HostConfig.Memory=0 drift (created before
-# cgroup memory v2 was active) and force-recreates the compose stack.
-# Args:
-#   $1 — container name (snapserver | snapclient)
-#   $2 — compose project directory (interpolated at generation time)
-# Empty inspect output (fresh reflash, no container yet) returns "",
-# which is neither "0" nor a byte count, so the recreate is skipped.
-# The `=-` (ignore-failure) prefix is intentional: a flaky probe must
-# not block ExecStart.
-mem_drift_recreate_execstartpre() {
-    local container="${1:?container name required}"
-    local project_dir="${2:?compose project dir required}"
-    printf 'ExecStartPre=-/bin/bash -c %s' \
-        "'mem=\$(/usr/bin/docker inspect ${container} --format \"{{.HostConfig.Memory}}\" 2>/dev/null || true); if [[ \"\$\$mem\" == \"0\" ]]; then cd ${project_dir} && /usr/bin/docker compose up -d --force-recreate; fi'"
 }
 
 # ExecStop using `compose stop -t 5`, NOT `compose down`. Non-destructive:

@@ -10,6 +10,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DETECT_SH="$SCRIPT_DIR/../common/scripts/display-detect.sh"
+ENV_READER="$SCRIPT_DIR/../../scripts/common/env-reader.sh"
 
 pass=0
 fail=0
@@ -58,7 +59,8 @@ ASOUND_HEADLESS='pcm.!default {
 run_case() {
     local display="$1" asound="$2" initial="$3" dir
     dir=$(mktemp -d "$WORK/inst-XXXX")
-    mkdir -p "$dir/scripts"
+    mkdir -p "$dir/scripts/common"
+    cp "$ENV_READER" "$dir/scripts/common/"
     if [[ "$display" == "yes" ]]; then
         echo 'has_display() { return 0; }' > "$dir/scripts/display.sh"
     else
