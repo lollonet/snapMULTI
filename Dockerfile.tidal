@@ -11,15 +11,22 @@
 FROM edgecrush3r/tidal-connect:latest
 
 # Install ALSA plugins, TLS certs, and tmux from archived Debian Stretch repos
-# The base image uses Raspbian Stretch (EOL) - replace broken repos
+# The frozen archive metadata is pinned by SHA-256. Stretch apt stores the
+# security InRelease under the local name *_Release with this old keyring.
 # hadolint ignore=DL3008,DL3015
-RUN --mount=type=cache,target=/var/cache/apt \
-    --mount=type=cache,target=/var/lib/apt/lists \
+RUN --mount=type=cache,id=tidal-stretch-archives,sharing=locked,target=/var/cache/apt \
+    --mount=type=tmpfs,target=/var/lib/apt/lists \
     rm -f /etc/apt/sources.list.d/*.list \
     && echo "deb [trusted=yes] http://archive.debian.org/debian stretch main" > /etc/apt/sources.list \
+    && echo "deb [trusted=yes] http://archive.debian.org/debian-security stretch/updates main" >> /etc/apt/sources.list \
     && echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99no-check-valid-until \
     && apt-get update \
-    && apt-get install -y --no-install-recommends libasound2-plugins ca-certificates tmux
+    && cd /var/lib/apt/lists \
+    && echo 'fe55c42941dd43102b9490af1678e7962ea1e257ccb8f942b43770475c336eb3  archive.debian.org_debian_dists_stretch_Release' > snapmulti-archives.sha256 \
+    && echo 'cb3eb154bf0311d53c98eab79692e55aae49a4bcf13c23bd12943a4fb5a0b05f  archive.debian.org_debian-security_dists_stretch_updates_Release' >> snapmulti-archives.sha256 \
+    && sha256sum -c snapmulti-archives.sha256 \
+    && apt-get install -y --no-install-recommends libasound2-plugins ca-certificates tmux \
+        libcurl3 libavresample3 libldap-2.4-2 libldap-common
 
 # Copy entrypoint and metadata bridge scripts.
 # These are also bind-mounted in docker-compose.yml for hot-update without
