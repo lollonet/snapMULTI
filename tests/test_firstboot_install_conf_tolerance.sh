@@ -70,7 +70,8 @@ run_reader_with_conf() {
     # v0.8 PR10 — the extracted reader block now sources
     # install-conf-reader.sh from $SNAP_BOOT/common/. Stage the helper
     # in the sandbox so the source resolves.
-    cp "$SCRIPT_DIR/../scripts/common/install-conf-reader.sh" "$tmpdir/common/"
+    cp "$SCRIPT_DIR/../scripts/common/install-conf-reader.sh" \
+       "$SCRIPT_DIR/../scripts/common/release-manifest.sh" "$tmpdir/common/"
     # Run the extracted reader block with set -euo pipefail. If the block
     # aborts because of the bug, the subshell exits non-zero and we capture
     # that via $? — assertion logic below handles the comparison.

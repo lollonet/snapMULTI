@@ -75,6 +75,7 @@ The four install modes share the same `firstboot.sh` framework; what differs is 
 - Patches cloud-init `user-data runcmd` so the Pi runs `/boot/firmware/snapmulti/firstboot.sh` on first boot. The new entry copies the indentation of the existing runcmd items (Imager writes them at column 0). The patch is applied to a temp copy, validated (one `runcmd:` key, hook present, a single item indent, full YAML parse when Python + PyYAML are available) and only then replaces `user-data`; no backup copy is left on the card, since `user-data` holds the password hash and WiFi key. A card that is already patched is still validated.
 - Legacy Imager cards with `firstrun.sh` get a hook that probes `/boot/firmware/snapmulti/firstboot.sh` first, then `/boot/snapmulti/firstboot.sh`.
 - Adds `systemd.mask=` tokens to `cmdline.txt` for the Pi OS swap / zram units and `NetworkManager-wait-online.service`.
+- Enables the memory cgroup in `cmdline.txt` (`cgroup_enable=memory cgroup_memory=1`, drops `cgroup_disable=memory`), so the containers firstboot creates get their memory limits. `deploy.sh` / `setup.sh` stop with "reboot, then run again" when the running kernel lacks it.
 - PowerShell sibling (`prepare-sd.ps1`) does the same for Windows (Windows PowerShell 5.1: the script is kept pure ASCII). It also rewrites every staged text file and `install.conf` with LF line endings and no BOM; the repo's `.gitattributes` pins LF for everything that runs on the Pi.
 
 ### 2. Pi: cloud-init → `firstboot.sh`

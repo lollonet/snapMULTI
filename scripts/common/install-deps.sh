@@ -84,9 +84,14 @@ install_dependencies() {
         fi
     fi
 
+    # APT_UPGRADE_DONE=true tells firstboot's final refresh that this
+    # pass already succeeded; the final pass then only retries failures.
+    APT_UPGRADE_DONE=false
+    local apt_index_ok=true
     log_info "Refreshing package index..."
     if ! apt-get update >> "${UNIFIED_LOG:-/dev/null}" 2>&1; then
         log_warn "apt-get update failed — upgrade may be incomplete"
+        apt_index_ok=false
     fi
 
     # Upgrade packages (skip in dev mode for faster installs)
@@ -101,6 +106,8 @@ install_dependencies() {
         # 2026-05-29: 6.12.75 → 6.18.29 + rpi-eeprom 28.15 → 28.24 all stuck.
         if ! apt-get dist-upgrade -y >> "${UNIFIED_LOG:-/dev/null}" 2>&1; then
             log_warn "apt dist-upgrade failed (non-fatal, continuing)"
+        elif [[ "$apt_index_ok" == true ]]; then
+            APT_UPGRADE_DONE=true
         fi
     fi
 

@@ -22,6 +22,8 @@ source "$SCRIPT_DIR/common/sanitize.sh"
 
 # shellcheck source=common/cmdline-manager.sh
 source "$SCRIPT_DIR/common/cmdline-manager.sh"
+# shellcheck source=common/config-txt.sh
+source "$SCRIPT_DIR/common/config-txt.sh"
 
 # shellcheck source=common/release-manifest.sh
 source "$SCRIPT_DIR/common/release-manifest.sh"
@@ -818,7 +820,7 @@ if install_profile_needs_client_stack "$INSTALL_TYPE"; then
 fi
 
 TIDAL_SATELLITE_SERVER=""
-if [[ "$INSTALL_TYPE" == "client" ]]; then
+if install_profile_supports_tidal_satellite "$INSTALL_TYPE"; then
     get_tidal_satellite_config
     echo "Tidal satellite: ${TIDAL_SATELLITE_SERVER:-off}"
     echo ""
@@ -971,20 +973,15 @@ echo "  Copied $(du -sh "$DEST" | cut -f1) to boot partition."
 # Raspberry Pi Imager sets otg_mode=1 and/or dwc2 with dr_mode=host.
 # Both force USB into host mode, which interferes with GPIO I2S/I2C
 # communication to audio HATs (PCM5122, WM8804, etc.).
-CONFIG_TXT="$BOOT/config.txt"
-if [[ -f "$CONFIG_TXT" ]]; then
-    # Comment out otg_mode=1 (anywhere in file)
-    if grep -q '^otg_mode=1' "$CONFIG_TXT"; then
-        sed -i.bak 's/^otg_mode=1/#otg_mode=1 # disabled by snapMULTI (conflicts with I2S HATs)/' "$CONFIG_TXT"
-        rm -f "${CONFIG_TXT}.bak"
-        echo "  Disabled otg_mode=1 (conflicts with I2S audio HATs)"
-    fi
-    # Strip dr_mode=host from dwc2 overlay (keep dwc2 for USB gadget support)
-    if grep -q '^dtoverlay=dwc2,dr_mode=host' "$CONFIG_TXT"; then
-        sed -i.bak 's/^dtoverlay=dwc2,dr_mode=host/dtoverlay=dwc2/' "$CONFIG_TXT"
-        rm -f "${CONFIG_TXT}.bak"
-        echo "  Removed dr_mode=host from dwc2 overlay (conflicts with I2S HATs)"
-    fi
+# dwc2 itself stays (USB gadget support); only dr_mode=host goes.
+usb_rc=0
+usb_msgs=$(config_txt_fix_usb_i2s "$BOOT/config.txt") || usb_rc=$?
+if [[ -n "$usb_msgs" ]]; then
+    while IFS= read -r usb_line; do echo "  $usb_line"; done <<< "$usb_msgs"
+fi
+if (( usb_rc == 2 )); then
+    echo "ERROR: could not write $BOOT/config.txt (SD card full or write-protected?)" >&2
+    exit 1
 fi
 
 # ── Set temporary 800x600 resolution for setup TUI ────────────────
@@ -1011,6 +1008,16 @@ if [[ -f "$CMDLINE" ]] && ! grep -qF "video=HDMI-A-1:" "$CMDLINE"; then
     fi
 fi
 if [[ -f "$CMDLINE" ]]; then
+    # Memory cgroup from the very first boot, so the containers firstboot
+    # creates get their compose memory limits (deploy.sh / setup.sh refuse
+    # to create containers without it).
+    if ( cmdline_path() { printf '%s\n' "$CMDLINE"; }
+         cmdline_ensure_memory_cgroup ); then
+        echo "  Enabled the memory cgroup in cmdline.txt (container memory limits)"
+    else
+        echo "  WARNING: Failed to enable the memory cgroup in cmdline.txt — the install will stop and ask for a reboot"
+    fi
+
     # Disable Pi OS rpi-swap/zram before systemd starts. firstboot also
     # masks/stops these units, but rpi-resize-swap-file runs before
     # cloud-init; cmdline masks are the only cross-platform way to prevent
@@ -1190,11 +1197,11 @@ echo "--- snapMULTI files ---"
 # module firstboot.sh sources unconditionally (a missing one aborts the
 # install under set -e before the TUI is up).
 for f in install.conf firstboot.sh release-manifest.json \
-         common/progress.sh common/logging.sh common/unified-log.sh \
+         common/progress.sh common/unified-log.sh \
          common/sanitize.sh common/system-tune.sh common/install-docker.sh \
          common/install-deps.sh common/setup-docker.sh common/wait-network.sh \
          common/mount-music.sh common/systemd-snippets.sh common/release-manifest.sh \
-         common/cmdline-manager.sh common/install-profile.sh common/staging-manifest.sh \
+         common/cmdline-manager.sh common/config-txt.sh common/boot-write.sh common/install-profile.sh common/staging-manifest.sh \
          common/overlayroot-lifecycle.sh common/device-detect.sh \
          common/install-conf-mirror.sh common/systemd-units.sh common/verify-compose.sh \
          common/play-smoke-tone.sh common/auto-boot-smoke.sh \
@@ -1248,15 +1255,16 @@ if install_profile_needs_client_stack "$INSTALL_TYPE"; then
              client/scripts/common/system-tune.sh \
              client/scripts/common/overlayroot-lifecycle.sh \
              client/scripts/common/unified-log.sh \
-             client/scripts/common/logging.sh \
              client/scripts/common/sanitize.sh \
              client/scripts/common/systemd-snippets.sh \
              client/scripts/common/path-resolve.sh \
              client/scripts/common/install-conf-reader.sh \
              client/scripts/common/container-manifest.txt \
              client/scripts/common/env-reader.sh \
+             client/scripts/common/config-txt.sh \
              client/tidal-satellite/contrib/tidal-satellite/docker-compose.yml \
              client/tidal-satellite/scripts/tidal/tidal-relay.py \
+             client/tidal-satellite/scripts/tidal/tidal-meta-bridge.sh \
              client/tidal-satellite/config/tidal-asound.conf \
              client/snapclient.conf; do
         if [[ -f "$DEST/$f" ]]; then

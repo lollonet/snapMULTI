@@ -19,30 +19,17 @@ set -euo pipefail
 INSTALL_DIR="${INSTALL_DIR:-/opt/snapmulti}"
 [[ -d "$INSTALL_DIR" ]] || exit 0
 
-if [[ -z "${BOOT:-}" ]]; then
-    if [[ -d /boot/firmware ]]; then
-        BOOT=/boot/firmware
-    else
-        BOOT=/boot
-    fi
-fi
+# Boot-partition write protocol (lock, remount rw, restore). Installed in
+# /usr/local/lib/snapmulti; next to this script in the source tree.
+_boot_write_lib=/usr/local/lib/snapmulti/boot-write.sh
+[[ -f "$_boot_write_lib" ]] || _boot_write_lib="$(dirname "${BASH_SOURCE[0]}")/boot-write.sh"
+# shellcheck source=boot-write.sh
+source "$_boot_write_lib"
 
 BACKUP_DIR="$BOOT/snapmulti-backup"
 backed_up=0
 
-# Serialise /boot/firmware mount/write with sibling backup scripts (see
-# backup-mpd.sh for the race scenario). Without this, our EXIT trap can
-# remount ro while a sibling is still mid-write, or vice versa.
-# (SNAPMULTI_BOOT_LOCK only relocates the lock for the test suite.)
-if [[ -n "${SNAPMULTI_BOOT_LOCK:-}" ]]; then
-    exec 9>"$SNAPMULTI_BOOT_LOCK"
-else
-    exec 9>/run/snapmulti-boot-write.lock
-fi
-if ! flock -w 60 9; then
-    logger -t backup-snapmulti-state "skipped: could not acquire /run/snapmulti-boot-write.lock within 60s"
-    exit 0
-fi
+boot_write_lock backup-snapmulti-state || exit 0
 
 # ---------- Change detection (read-only, before any remount) --------------
 
@@ -120,31 +107,8 @@ fi
 
 # ---------- Publish -------------------------------------------------------
 
-# Preserve the boot partition's prior mount state. During firstboot
-# /boot/firmware is rw because raspi-config + cmdline patcher need to
-# write to it; unconditionally remounting ro on exit there can break
-# quiet-boot patching and raspi-config do_overlayfs. Post-firstboot
-# the partition is typically ro for SD wear protection; we restore
-# THAT state on exit.
-boot_was_ro=false
-if findmnt -n -o OPTIONS "$BOOT" 2>/dev/null | tr ',' '\n' | grep -qx ro; then
-    boot_was_ro=true
-fi
-
-mount_err=$(mount -o remount,rw "$BOOT" 2>&1 || true)
-cleanup_boot_mount() {
-    if [[ "$boot_was_ro" == "true" ]]; then
-        mount -o remount,ro "$BOOT" 2>/dev/null || true
-    fi
-}
-trap cleanup_boot_mount EXIT
-
-# See backup-mpd.sh — mount(8) can return 0 while fs stays ro; exit 0 so .path re-fires on next change.
-if findmnt -n -o OPTIONS "$BOOT" 2>/dev/null | tr ',' '\n' | grep -qx ro; then
-    logger -t backup-snapmulti-state \
-        "skipped: $BOOT failed to remount rw (mount err: ${mount_err:-none})"
-    exit 0
-fi
+trap boot_write_restore EXIT
+boot_write_rw backup-snapmulti-state || exit 0
 
 backup_server_json() {
     local src="$INSTALL_DIR/data/server.json"

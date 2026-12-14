@@ -10,6 +10,8 @@ ASOUND_CONF="${SNAPCLIENT_ASOUND_CONF:-/etc/asound.conf}"
 
 # shellcheck source=display.sh
 source "$INSTALL_DIR/scripts/display.sh"
+# shellcheck source=../../../scripts/common/env-reader.sh
+source "$INSTALL_DIR/scripts/common/env-reader.sh"
 
 # The visual stack needs the audio path that setup.sh only builds when a
 # display is present at install time: snd-aloop in modules-load.d and an
@@ -42,7 +44,7 @@ fi
 # Check if profile actually changed
 current_profile=""
 if [[ -f "$ENV_FILE" ]]; then
-    current_profile=$(grep "^COMPOSE_PROFILES=" "$ENV_FILE" 2>/dev/null | cut -d= -f2 || true)
+    current_profile=$(env_get COMPOSE_PROFILES "$ENV_FILE" none)
 fi
 
 if [[ "$current_profile" == "$PROFILE" ]]; then
@@ -50,12 +52,7 @@ if [[ "$current_profile" == "$PROFILE" ]]; then
     exit 0
 fi
 
-# Update COMPOSE_PROFILES in .env (idempotent)
-if grep -q '^COMPOSE_PROFILES=' "$ENV_FILE" 2>/dev/null; then
-    sed -i "s|^COMPOSE_PROFILES=.*|COMPOSE_PROFILES=$PROFILE|" "$ENV_FILE"
-else
-    echo "COMPOSE_PROFILES=$PROFILE" >> "$ENV_FILE"
-fi
+env_set COMPOSE_PROFILES "$PROFILE" "$ENV_FILE"
 echo "COMPOSE_PROFILES updated to '$PROFILE'"
 
 # If containers are already running (not first boot), restart via systemd

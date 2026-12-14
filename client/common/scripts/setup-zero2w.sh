@@ -13,7 +13,7 @@
 # matches "Zero 2 W". The standard scripts/setup.sh stays untouched
 # for all other client models.
 #
-# Sibling: scripts/common/system-tune.sh::tune_pi_zero_2w_swap_safety()
+# Sibling: scripts/common/system-tune.sh::tune_appliance_swap_safety()
 # masks zram swap services to prevent overlay tmpfs fill — that fix
 # is wired into firstboot.sh BEFORE setup.sh runs (must precede
 # overlayroot activation).
@@ -36,7 +36,7 @@ CLIENT_ID="snapclient-$(hostname)"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Handle --help before sourcing anything: callable from any context,
-# no root required, no dependencies on logging.sh.
+# no root required, no dependencies on unified-log.sh.
 for _arg in "$@"; do
     case "$_arg" in
         --help|-h)
@@ -74,7 +74,8 @@ _source_first_match() {
     return 1
 }
 
-_source_first_match "logging.sh" || { echo "FATAL: cannot find logging.sh" >&2; exit 1; }
+_source_first_match "unified-log.sh" || { echo "FATAL: cannot find unified-log.sh" >&2; exit 1; }
+_source_first_match "config-txt.sh" || { echo "FATAL: cannot find config-txt.sh" >&2; exit 1; }
 
 # ── Args ─────────────────────────────────────────────────────────
 # --auto is the firstboot entry mode (no-op flag, kept for symmetry
@@ -365,10 +366,8 @@ if [[ -n "$HAT_OVERLAY" ]]; then
         # emit `snd_bcm2835.enable_*` to /proc/cmdline twice (once from the
         # factory line, once from the `dtparam=audio=off` added below).
         # Audio runtime is unaffected (`audio=off` wins last anyway); this
-        # only cleans the kernel cmdline. Idempotent via grep guard.
-        if grep -qE '^dtparam=audio=on' "$BOOT_CONFIG"; then
-            sed -i 's/^dtparam=audio=on/#dtparam=audio=on  # disabled by snapMULTI (HAT installed)/' "$BOOT_CONFIG"
-        fi
+        # only cleans the kernel cmdline. Idempotent.
+        config_txt_disable "$BOOT_CONFIG" "dtparam=audio=on" "HAT installed" || true
         {
             echo ""
             echo "$MARKER_START"
@@ -550,7 +549,7 @@ ok "Docker-only assets pruned"
 # NOT call raspi-config nonint do_overlayfs 0 here. Firstboot will
 # enable overlayroot AFTER this script returns, by which point the
 # zram mask symlinks (installed pre-overlayroot by
-# tune_pi_zero_2w_swap_safety) are already in the underlying ext4.
+# tune_appliance_swap_safety) are already in the underlying ext4.
 
 if [[ "$ENABLE_READONLY" == "false" ]]; then
     info "Read-only filesystem disabled (--no-readonly)"

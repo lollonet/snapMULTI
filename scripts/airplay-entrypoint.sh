@@ -11,7 +11,7 @@ source "$(dirname "$0")/common/sanitize.sh"
 # Build device name
 if [ -n "$DEVICE_NAME" ]; then
     # User provided name - sanitize it
-    SAFE_NAME=$(sanitize_airplay_name "$DEVICE_NAME")
+    SAFE_NAME=$(sanitize_device_name "$DEVICE_NAME")
 else
     # Default: hostname + " AirPlay"
     SAFE_NAME="$(hostname) AirPlay"

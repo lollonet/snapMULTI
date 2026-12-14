@@ -134,6 +134,39 @@ cmdline_add_token delta
 result=$(cat "$TMP_CMDLINE")
 assert_eq "$(tr -d '\n' <<<"$result")" "alpha beta gamma delta" "add_token preserves order + appends"
 
+# --- memory cgroup enable (pure bash: also runs on the prepare-sd host) ---
+echo "console=tty1 cgroup_disable=memory rootwait" > "$TMP_CMDLINE"
+cmdline_ensure_memory_cgroup
+result=$(cat "$TMP_CMDLINE")
+assert_contains "$result" "cgroup_enable=memory" "ensure_memory_cgroup adds enable token"
+assert_contains "$result" "cgroup_memory=1" "ensure_memory_cgroup adds memory=1 token"
+assert_not_contains "$result" "cgroup_disable=memory" "ensure_memory_cgroup strips cgroup_disable=memory"
+cmdline_ensure_memory_cgroup
+count=$(grep -oE 'cgroup_enable=memory' "$TMP_CMDLINE" | wc -l | tr -d ' ')
+assert_eq "$count" "1" "ensure_memory_cgroup is idempotent"
+# Enable token already present without cgroup_memory=1: the missing one is added.
+echo "console=tty1 cgroup_enable=memory" > "$TMP_CMDLINE"
+cmdline_ensure_memory_cgroup
+assert_eq "$(tr -d '\n' < "$TMP_CMDLINE")" "console=tty1 cgroup_enable=memory cgroup_memory=1" \
+    "ensure_memory_cgroup completes a half-set cmdline"
+
+# --- memory_cgroup_active (running kernel) ---
+CG_SBX=$(mktemp -d)
+mkdir -p "$CG_SBX/v2"
+echo "cpuset cpu io memory pids" > "$CG_SBX/v2/cgroup.controllers"
+CGROUP_ROOT="$CG_SBX/v2" memory_cgroup_active && r=yes || r=no
+assert_eq "$r" "yes" "cgroup v2 with memory controller → active"
+echo "cpuset cpu io pids" > "$CG_SBX/v2/cgroup.controllers"
+CGROUP_ROOT="$CG_SBX/v2" memory_cgroup_active && r=yes || r=no
+assert_eq "$r" "no" "cgroup v2 without memory controller → inactive"
+printf '#subsys_name\thierarchy\tnum_cgroups\tenabled\nmemory\t0\t80\t1\n' > "$CG_SBX/cgroups-on"
+printf '#subsys_name\thierarchy\tnum_cgroups\tenabled\nmemory\t0\t1\t0\n' > "$CG_SBX/cgroups-off"
+CGROUP_ROOT="$CG_SBX/none" PROC_CGROUPS="$CG_SBX/cgroups-on" memory_cgroup_active && r=yes || r=no
+assert_eq "$r" "yes" "cgroup v1 /proc/cgroups memory enabled → active"
+CGROUP_ROOT="$CG_SBX/none" PROC_CGROUPS="$CG_SBX/cgroups-off" memory_cgroup_active && r=yes || r=no
+assert_eq "$r" "no" "cgroup v1 /proc/cgroups memory disabled → inactive"
+rm -rf "$CG_SBX"
+
 # ── Legacy sed-based helpers ──────────────────────────────────────
 echo
 echo "=== Legacy sed-based functional checks (Linux only) ==="
@@ -181,18 +214,6 @@ result=$(cat "$TMP_CMDLINE")
 assert_not_contains "$result" "overlayroot=tmpfs" "remove_overlayroot handles multi-space surroundings"
 # Cleanup leaves no leading / trailing / double spaces.
 assert_eq "$(grep -cE '^  | {2,}| $' "$TMP_CMDLINE")" "0" "remove_overlayroot collapses whitespace"
-
-# --- memory cgroup enable ---
-echo "$PI_OS_DEFAULT" > "$TMP_CMDLINE"
-cmdline_ensure_memory_cgroup
-result=$(cat "$TMP_CMDLINE")
-assert_contains "$result" "cgroup_enable=memory" "ensure_memory_cgroup adds enable token"
-assert_contains "$result" "cgroup_memory=1" "ensure_memory_cgroup adds memory=1 token"
-
-# Idempotent.
-cmdline_ensure_memory_cgroup
-count=$(grep -oE 'cgroup_enable=memory' "$TMP_CMDLINE" | wc -l | tr -d ' ')
-assert_eq "$count" "1" "ensure_memory_cgroup is idempotent"
 
 # --- console=tty1 defensive ---
 # Default Pi OS already has it.

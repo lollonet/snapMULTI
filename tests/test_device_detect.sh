@@ -92,11 +92,9 @@ run_case "" 1 "empty model string does NOT match"
 echo
 echo "=== Static: callers consolidated to is_pi_zero_2w ==="
 
-# system-tune.sh: both tune functions go through is_pi_zero_2w.
+# system-tune.sh: the bcm43430 workaround goes through is_pi_zero_2w.
 assert 'grep -qE "^tune_bcm43430_firmware_workaround\\(\\) \\{" "$TUNE_SH"' \
     "tune_bcm43430_firmware_workaround() still defined"
-assert 'grep -qE "^tune_pi_zero_2w_swap_safety\\(\\) \\{" "$TUNE_SH"' \
-    "tune_pi_zero_2w_swap_safety() still defined"
 
 bcm_uses_helper=$(awk '
     /^tune_bcm43430_firmware_workaround\(\) \{/ {f=1}
@@ -108,19 +106,6 @@ bcm_uses_helper=$(awk '
     pass=$((pass + 1))
 } || {
     echo "  FAIL: tune_bcm43430_firmware_workaround does NOT use is_pi_zero_2w"
-    fail=$((fail + 1))
-}
-
-swap_uses_helper=$(awk '
-    /^tune_pi_zero_2w_swap_safety\(\) \{/ {f=1}
-    f && /is_pi_zero_2w \|\| return 0/ {print "yes"; exit}
-    f && /^\}/ {exit}
-' "$TUNE_SH")
-[[ "$swap_uses_helper" == "yes" ]] && {
-    echo "  PASS: tune_pi_zero_2w_swap_safety uses is_pi_zero_2w"
-    pass=$((pass + 1))
-} || {
-    echo "  FAIL: tune_pi_zero_2w_swap_safety does NOT use is_pi_zero_2w"
     fail=$((fail + 1))
 }
 

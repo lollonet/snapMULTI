@@ -109,10 +109,27 @@ assert 'grep -qF "dtparam=audio=off" "$SETUP"' \
     "config.txt block disables on-board HDMI audio (dtparam=audio=off)"
 assert 'grep -qE "SNAPCLIENT ZERO2W AUDIO HAT START" "$SETUP"' \
     "config.txt edits are wrapped in a marker block (idempotent)"
-assert 'grep -qE "sed -i .s/\\^dtparam=audio=on/" "$SETUP"' \
-    "factory dtparam=audio=on is commented out before adding audio=off"
-assert 'grep -qE "grep -qE .\\^dtparam=audio=on. \"\\\$BOOT_CONFIG\"" "$SETUP"' \
-    "comment-out is guarded by grep for idempotency on re-run"
+# Run the script's own config.txt block: the factory line must be
+# commented out, before the marker block that adds audio=off.
+cfg_block=$(sed -n '/^        MARKER_START=/,/^        ok "Audio HAT overlay block written/p' "$SETUP")
+BOOT_CONFIG="$(mktemp)"
+printf 'arm_64bit=1\ndtparam=audio=on\nhdmi_force_hotplug=1\n' > "$BOOT_CONFIG"
+(
+    # shellcheck source=../scripts/common/config-txt.sh
+    source "$SCRIPT_DIR/../scripts/common/config-txt.sh"
+    ok() { :; }
+    HAT_NAME="Test HAT"
+    HAT_OVERLAY="hifiberry-dac"
+    eval "$cfg_block"
+)
+cfg_after=$(cat "$BOOT_CONFIG")
+rm -f "$BOOT_CONFIG"
+assert '[[ "$(sed -n 1p <<<"$cfg_after")" == "arm_64bit=1" && "$(sed -n 2p <<<"$cfg_after")" == "#dtparam=audio=on # disabled"* && "$(sed -n 3p <<<"$cfg_after")" == "hdmi_force_hotplug=1" ]]' \
+    "factory dtparam=audio=on is commented out (config_txt_disable) before adding audio=off"
+assert '[[ "$(grep -c "^dtparam=audio=" <<<"$cfg_after")" == 1 && "$(grep -n "^dtparam=audio=off$" <<<"$cfg_after" | cut -d: -f1)" -gt 3 ]]' \
+    "only dtparam=audio=off stays active, appended after the original lines"
+assert '[[ "$(tail -4 <<<"$cfg_after" | head -3 | tr "\n" ";")" == "dtparam=i2s=on;dtoverlay=hifiberry-dac;dtparam=audio=off;" ]]' \
+    "marker block carries i2s, the overlay and audio=off in that order"
 
 # 9. /etc/asound.conf write referencing HAT_CARD_NAME
 assert 'grep -qE "/etc/asound\\.conf" "$SETUP"' \

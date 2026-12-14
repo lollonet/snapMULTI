@@ -109,7 +109,7 @@ snapMULTI/
     airplay-entrypoint.sh    # AirPlay container entrypoint (DEVICE_NAME sanitization)
     common/                  # Shared shell libraries
       progress.sh            # TUI progress display for HDMI console (/dev/tty1)
-      logging.sh             # Colored output functions (info, warn, error)
+      unified-log.sh         # Logging: install log + TUI feed, coloured CLI output (info, warn, error)
       sanitize.sh            # Input sanitization helpers
     tidal/                   # Tidal Connect entrypoint scripts
       entrypoint.sh          # Container entrypoint (ALSA config, speaker controller, metadata bridge)

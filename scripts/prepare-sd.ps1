@@ -239,7 +239,6 @@ function Assert-PreparedSdCard {
         'firstboot.sh',
         'release-manifest.json',
         'common/progress.sh',
-        'common/logging.sh',
         'common/unified-log.sh',
         'common/sanitize.sh',
         'common/system-tune.sh',
@@ -257,6 +256,8 @@ function Assert-PreparedSdCard {
         # 'common' -Recurse` further down; this verify list catches
         # missing-from-repo regressions before flash.
         'common/cmdline-manager.sh',
+        'common/config-txt.sh',
+        'common/boot-write.sh',
         'common/install-profile.sh',
         'common/staging-manifest.sh',
         'common/overlayroot-lifecycle.sh',
@@ -346,7 +347,6 @@ function Assert-PreparedSdCard {
             'client/scripts/common/install-docker.sh',
             'client/scripts/common/system-tune.sh',
             'client/scripts/common/unified-log.sh',
-            'client/scripts/common/logging.sh',
             'client/scripts/common/sanitize.sh',
             'client/scripts/common/systemd-snippets.sh',
             # v0.8: overlayroot-lifecycle.sh is sourced by client's
@@ -367,8 +367,10 @@ function Assert-PreparedSdCard {
             # env_get helper SSOT -- same client-side staging requirement
             # as the manifests above.
             'client/scripts/common/env-reader.sh',
+            'client/scripts/common/config-txt.sh',
             'client/tidal-satellite/contrib/tidal-satellite/docker-compose.yml',
             'client/tidal-satellite/scripts/tidal/tidal-relay.py',
+            'client/tidal-satellite/scripts/tidal/tidal-meta-bridge.sh',
             'client/tidal-satellite/config/tidal-asound.conf',
             'client/snapclient.conf'
         )) {
@@ -872,7 +874,7 @@ function Copy-ClientFiles {
     # Shared modules from server scripts/common/
     $commonDest = Join-Path $scriptsDest 'common'
     New-Item -ItemType Directory -Path $commonDest -Force | Out-Null
-    foreach ($shared in @('install-deps.sh', 'install-docker.sh', 'system-tune.sh', 'overlayroot-lifecycle.sh', 'unified-log.sh', 'logging.sh', 'sanitize.sh', 'systemd-snippets.sh', 'path-resolve.sh', 'install-conf-reader.sh', 'container-manifest.txt', 'env-reader.sh')) {
+    foreach ($shared in @('install-deps.sh', 'install-docker.sh', 'system-tune.sh', 'overlayroot-lifecycle.sh', 'unified-log.sh', 'sanitize.sh', 'systemd-snippets.sh', 'path-resolve.sh', 'install-conf-reader.sh', 'container-manifest.txt', 'env-reader.sh', 'config-txt.sh')) {
         $sharedPath = Join-Path $ScriptDir "common\$shared"
         if (Test-Path $sharedPath) {
             Copy-Item $sharedPath -Destination $commonDest
@@ -1203,6 +1205,15 @@ if (Test-Path $cmdline) {
         $content = "$content $setupVideo"
         Write-Host '  Set temporary setup resolution (800x600) in cmdline.txt'
     }
+    # Memory cgroup from the very first boot, so the containers firstboot
+    # creates get their compose memory limits. Same tokens as
+    # cmdline_ensure_memory_cgroup in scripts/common/cmdline-manager.sh.
+    $fields = @($content -split '\s+' | Where-Object { $_ -and $_ -ne 'cgroup_disable=memory' })
+    foreach ($token in @('cgroup_enable=memory', 'cgroup_memory=1')) {
+        if ($fields -notcontains $token) { $fields += $token }
+    }
+    $content = $fields -join ' '
+    Write-Host '  Enabled the memory cgroup in cmdline.txt (container memory limits)'
     # Disable Pi OS rpi-swap/zram before systemd starts. firstboot also
     # masks/stops these units, but rpi-resize-swap-file runs before
     # cloud-init; cmdline masks are the only cross-platform way to prevent

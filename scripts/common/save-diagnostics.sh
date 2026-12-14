@@ -7,12 +7,12 @@
 # to avoid filling the boot partition.
 set -euo pipefail
 
-# Detect boot partition
-if [[ -d /boot/firmware ]]; then
-    BOOT="/boot/firmware"
-else
-    BOOT="/boot"
-fi
+# Boot-partition write protocol (lock, remount rw, restore). Installed in
+# /usr/local/lib/snapmulti; next to this script in the source tree.
+_boot_write_lib=/usr/local/lib/snapmulti/boot-write.sh
+[[ -f "$_boot_write_lib" ]] || _boot_write_lib="$(dirname "${BASH_SOURCE[0]}")/boot-write.sh"
+# shellcheck source=boot-write.sh
+source "$_boot_write_lib"
 
 DIAG_DIR="$BOOT/diagnostics"
 # 12 × 15 min = 3 h of context. Snapshots ~50 KB each → ~600 KB worst
@@ -23,32 +23,10 @@ MAX_SNAPSHOTS=12
 TIMESTAMP=$(date +%Y%m%d-%H%M%S)
 SNAPSHOT="$DIAG_DIR/$TIMESTAMP"
 
-# Serialise /boot/firmware mount/write with sibling backup scripts (see
-# backup-mpd.sh for the race scenario).
-exec 9>/run/snapmulti-boot-write.lock
-if ! flock -w 60 9; then
-    logger -t save-diagnostics "skipped: could not acquire /run/snapmulti-boot-write.lock within 60s"
-    exit 0
-fi
-
-# See backup-mpd.sh for the remount validation rationale.
-remount_rw() {
-    mount -o remount,rw "$BOOT" 2>&1 || true
-}
-
-remount_ro() {
-    mount -o remount,ro "$BOOT" 2>/dev/null || true
-}
-
-mount_err=$(remount_rw)
-trap 'remount_ro' EXIT
-
-# Exit 0 — best-effort; next 15-min timer tick will retry.
-if findmnt -n -o OPTIONS "$BOOT" 2>/dev/null | tr ',' '\n' | grep -qx ro; then
-    logger -t save-diagnostics \
-        "skipped: $BOOT failed to remount rw (mount err: ${mount_err:-none})"
-    exit 0
-fi
+# Exit 0 on contention or a failed remount: the next 15-min tick retries.
+boot_write_lock save-diagnostics || exit 0
+trap boot_write_restore EXIT
+boot_write_rw save-diagnostics || exit 0
 
 mkdir -p "$DIAG_DIR"
 
@@ -193,6 +171,6 @@ for _env in /opt/snapmulti/.env /opt/snapclient/.env; do
         > "$SNAPSHOT/$_name" 2>/dev/null || true
 done
 
-# remount_ro handled by EXIT trap
+# boot_write_restore (EXIT trap) puts the partition back the way it was.
 
 echo "Diagnostics saved to $SNAPSHOT"

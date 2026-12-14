@@ -80,12 +80,6 @@ get_status() {
     fi
 }
 
-# Backwards-compat alias — older callers / debugging snippets used
-# cmdline_file. New code calls cmdline_path() from cmdline-manager.sh.
-cmdline_file() {
-    cmdline_path
-}
-
 # persist_overlayroot_enabled / persist_overlayroot_disabled live in
 # scripts/common/overlayroot-lifecycle.sh (sourced above).
 

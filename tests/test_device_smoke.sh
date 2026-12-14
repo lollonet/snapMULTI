@@ -169,6 +169,26 @@ set -e
 assert_rc "$rc" "1" "client mode fails on writable root + fuse-overlayfs"
 assert_contains "$output" "writable root but Docker driver is fuse-overlayfs" "reports overlay mismatch"
 
+# A satellite .env without a usable compose file is a broken install.
+TMP_SAT="$(mktemp -d)"
+mkdir -p "$TMP_SAT/contrib/tidal-satellite"
+echo "TIDAL_RELAY_SERVER=192.0.2.10" > "$TMP_SAT/contrib/tidal-satellite/.env"
+set +e
+output="$(
+    PATH="$MOCK_BIN:$PATH" \
+    MOCK_OVERLAY=1 \
+    MOCK_DOCKER_DRIVER=fuse-overlayfs \
+    MOCK_STACK=server \
+    SMOKE_SKIP_NETWORK=1 \
+    SATELLITE_ROOT="$TMP_SAT" \
+    bash "$SMOKE_SH" --server --server-dir "$TMP_SERVER" 2>&1
+)"
+rc=$?
+set -e
+rm -rf "$TMP_SAT"
+assert_rc "$rc" "1" "broken satellite install fails the smoke check"
+assert_contains "$output" "tidal-satellite: $TMP_SAT has a .env but its compose file is missing or invalid" "reports the broken satellite"
+
 echo ""
 if [[ "$fail" -gt 0 ]]; then
     echo "FAILED: $fail tests failed, $pass passed"

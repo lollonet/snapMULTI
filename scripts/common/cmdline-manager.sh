@@ -77,17 +77,30 @@ cmdline_remove_overlayroot() {
 # explicit enable remains. Docker requires the memory cgroup to be
 # present to enforce `mem_limit` in compose — without it the limits
 # are silently ignored and HostConfig.Memory shows 0. Idempotent.
+#
+# Pure bash (field-based token helpers, no `sed -i`), so prepare-sd.sh
+# runs it on the host against the SD card's cmdline.txt: the Pi then
+# boots with the memory cgroup from the first boot, and every container
+# firstboot creates gets its memory limit.
 cmdline_ensure_memory_cgroup() {
-    local cmdline
-    cmdline=$(cmdline_path) || return 1
-    # Remove any pre-existing `cgroup_disable=memory` token to remove
-    # ambiguity. Field-based, NOT regex word-boundary, so adjacent
-    # punctuation in other tokens is preserved.
-    cmdline_remove_token cgroup_disable=memory >/dev/null 2>&1 || true
-    if grep -q 'cgroup_enable=memory' "$cmdline" 2>/dev/null; then
-        return 0
+    cmdline_path >/dev/null || return 1
+    cmdline_remove_token cgroup_disable=memory || return 1
+    cmdline_add_token cgroup_enable=memory || return 1
+    cmdline_add_token cgroup_memory=1
+}
+
+# True when the RUNNING kernel has the memory controller, i.e. Docker
+# will enforce compose memory limits on the containers it creates now.
+# cgroup v2: `memory` in cgroup.controllers; v1: enabled in /proc/cgroups.
+# CGROUP_ROOT / PROC_CGROUPS override the paths for tests.
+memory_cgroup_active() {
+    local root="${CGROUP_ROOT:-/sys/fs/cgroup}"
+    if [[ -f "$root/cgroup.controllers" ]]; then
+        grep -qw memory "$root/cgroup.controllers"
+        return
     fi
-    sed -i '1s/$/ cgroup_enable=memory cgroup_memory=1/' "$cmdline"
+    awk '$1 == "memory" && $4 == 1 { found = 1 } END { exit !found }' \
+        "${PROC_CGROUPS:-/proc/cgroups}" 2>/dev/null
 }
 
 # Defensive: ensure `console=tty1` is present. Pi OS images normally

@@ -325,7 +325,6 @@ if [[ -f "$SNAP_BOOT/install.conf" ]]; then
     TIDAL_SATELLITE_SERVER=$(sanitize_hostname "$(install_conf_get TIDAL_SATELLITE_SERVER "$SNAP_BOOT/install.conf")")
     unset local_val
 fi
-SATELLITE_DIR="/opt/tidal-satellite"
 
 # ── Release identity (release-manifest.json on SD is the single SSOT) ──
 # release-manifest.json is the only source of SNAPMULTI_RELEASE and
@@ -334,34 +333,18 @@ SATELLITE_DIR="/opt/tidal-satellite"
 # IMAGE_TAG is the one legitimate operator override (pin to :dev or a
 # specific tag); when unset, derive_image_tag falls back to manifest
 # image_set automatically.
-#
-# Guarded source: a custom-built SD without the helper falls through to
-# the legacy IMAGE_TAG path (install.conf > 'latest'). The inline fallback
-# covers test rigs that stage firstboot without the common/ tree.
-SNAPMULTI_RELEASE=""
-SNAPMULTI_IMAGE_SET=""
-if [[ -f "$SNAP_BOOT/common/release-manifest.sh" ]]; then
-    # shellcheck source=common/release-manifest.sh
-    source "$SNAP_BOOT/common/release-manifest.sh"
-    parse_release_manifest "$SNAP_BOOT/release-manifest.json"
-    _explicit_image_tag=$(read_install_conf_key "$SNAP_BOOT/install.conf" IMAGE_TAG)
-    SNAPMULTI_RELEASE="$MANIFEST_RELEASE"
-    SNAPMULTI_IMAGE_SET="$MANIFEST_IMAGE_SET"
-    IMAGE_TAG=$(derive_image_tag "$_explicit_image_tag" "$SNAPMULTI_IMAGE_SET")
-    unset _explicit_image_tag
-else
-    # Inline fallback — legacy IMAGE_TAG path only.
-    if [[ -f "$SNAP_BOOT/install.conf" ]]; then
-        _legacy=$(install_conf_get IMAGE_TAG "$SNAP_BOOT/install.conf")
-        [[ -n "$_legacy" ]] && IMAGE_TAG="$_legacy"
-        unset _legacy
-    fi
-fi
+# shellcheck source=common/release-manifest.sh
+source "$SNAP_BOOT/common/release-manifest.sh"
+parse_release_manifest "$SNAP_BOOT/release-manifest.json"
+SNAPMULTI_RELEASE="$MANIFEST_RELEASE"
+SNAPMULTI_IMAGE_SET="$MANIFEST_IMAGE_SET"
+IMAGE_TAG=$(derive_image_tag "$(read_install_conf_key "$SNAP_BOOT/install.conf" IMAGE_TAG)" "$SNAPMULTI_IMAGE_SET")
 export SNAPMULTI_RELEASE SNAPMULTI_IMAGE_SET IMAGE_TAG
 
 # Install directories
 SERVER_DIR="/opt/snapmulti"
 CLIENT_DIR="/opt/snapclient"
+SATELLITE_DIR="/opt/tidal-satellite"
 
 # ══════════════════════════════════════════════════════════════════
 # LOGGING + PROGRESS
@@ -506,7 +489,7 @@ _validate_profile_hardware
 # no Docker) or a server/both install it cannot run: stop now instead of
 # finishing an install that silently lacks the Tidal the user asked for.
 # A server Pi runs Tidal Connect itself (the `tidal` profile).
-if [[ -n "$TIDAL_SATELLITE_SERVER" && "$INSTALL_TYPE" != "client" ]]; then
+if [[ -n "$TIDAL_SATELLITE_SERVER" ]] && ! install_profile_supports_tidal_satellite "$INSTALL_TYPE"; then
     log_error "TIDAL_SATELLITE_SERVER is set, but INSTALL_TYPE=$INSTALL_TYPE cannot run the Tidal satellite."
     log_error "The satellite needs an Audio Player install on a Pi 3, Pi 4 or Pi 5 (Docker)."
     log_error "Reflash without the Tidal satellite, or use a Pi 3/4/5 as the satellite."
@@ -611,8 +594,6 @@ fi
 # consume tmpfs upper space as /var/swap.
 if command -v tune_appliance_swap_safety &>/dev/null; then
     tune_appliance_swap_safety
-elif command -v tune_pi_zero_2w_swap_safety &>/dev/null; then
-    tune_pi_zero_2w_swap_safety
 fi
 
 # ── Module tracking ──────────────────────────────────────────────
@@ -658,7 +639,9 @@ source "$COMMON/verify-compose.sh"
 # Headless detection (for client modes) — single source of truth lives in
 # client/common/scripts/display.sh (HDMI/DSI/DPI/DP/eDP). Source it from
 # the staging copy on the SD card so firstboot agrees with setup.sh and
-# display-detect.sh on what counts as a connected display.
+# display-detect.sh on what counts as a connected display. Server-only
+# SDs carry no client tree; client installs abort at the client file
+# check below when display.sh is missing, before has_display is called.
 resolve_first_existing_file _DISPLAY_LIB "display.sh" \
     "$SNAP_BOOT/client/scripts" \
     "$CLIENT_DIR/scripts" \
@@ -666,22 +649,8 @@ resolve_first_existing_file _DISPLAY_LIB "display.sh" \
 if [[ -n "$_DISPLAY_LIB" ]]; then
     # shellcheck source=../client/common/scripts/display.sh
     source "$_DISPLAY_LIB"
-else
-    # Fallback if display.sh missing (older SD layout) — same conservative
-    # HDMI-only check that was here before; better than crashing.
-    has_display() {
-        [[ -c /dev/fb0 ]] || return 1
-        local found_status=false card
-        for card in /sys/class/drm/card*-HDMI-*/status; do
-            [[ -f "$card" ]] || continue
-            found_status=true
-            grep -q "^connected" "$card" && return 0
-        done
-        $found_status && return 1
-        return 1
-    }
 fi
-unset _DISPLAY_LIB _candidate
+unset _DISPLAY_LIB
 
 # Make future boots verbose
 CMDLINE_FILE="$(cmdline_path 2>/dev/null || true)"
@@ -1182,14 +1151,10 @@ if is_client_install; then
         CONFIG_FILE="$CLIENT_DIR/snapclient.conf"
     fi
 
+    # shellcheck source=common/env-reader.sh
+    source "$COMMON/env-reader.sh"
     _promote_to_conf() {
-        local key="$1" value="$2" conf="$3"
-        [[ -z "$value" ]] && return 0
-        if grep -q "^${key}=" "$conf"; then
-            sed -i "s|^${key}=.*|${key}=${value}|" "$conf"
-        else
-            echo "${key}=${value}" >> "$conf"
-        fi
+        [[ -z "$2" ]] || env_set "$1" "$2" "$3"
     }
 
     if [[ -n "$CONFIG_FILE" ]]; then
@@ -1431,41 +1396,39 @@ fi
 # finalize step arms overlayroot, so the images land on the persistent
 # layer. Both containers must be healthy: a satellite that is not up
 # fails the install rather than leaving the player without Tidal.
-if is_client_install; then
-  if [[ -z "$TIDAL_SATELLITE_SERVER" ]]; then
-    rm -rf "$CLIENT_DIR/tidal-satellite"
-  elif checkpoint_reached "tidal-satellite"; then
-    log_info "Tidal satellite already set up (checkpoint), skipping"
-  else
+_phase_tidal_satellite() {
     set_module "tidal-satellite"
+    local compose_dir="$SATELLITE_DIR/contrib/tidal-satellite"
     if [[ -d "$CLIENT_DIR/tidal-satellite" ]]; then
         rm -rf "$SATELLITE_DIR"
         mv "$CLIENT_DIR/tidal-satellite" "$SATELLITE_DIR"
     fi
-    _sat_compose_dir="$SATELLITE_DIR/contrib/tidal-satellite"
-    if [[ ! -f "$_sat_compose_dir/docker-compose.yml" ]]; then
-        log_error "Tidal satellite files missing: $_sat_compose_dir/docker-compose.yml"
+    if [[ ! -f "$compose_dir/docker-compose.yml" ]]; then
+        log_error "Tidal satellite files missing: $compose_dir/docker-compose.yml"
         FAIL_REFLASH_ONLY=true
         exit 1
     fi
-    _sat_tz=$(cat /etc/timezone 2>/dev/null || true)
+    # Empty TZ falls back to the compose file's default.
     printf 'TIDAL_RELAY_SERVER=%s\nIMAGE_TAG=%s\nTZ=%s\n' \
-        "$TIDAL_SATELLITE_SERVER" "$IMAGE_TAG" "${_sat_tz:-Europe/Berlin}" \
-        > "$_sat_compose_dir/.env"
+        "$TIDAL_SATELLITE_SERVER" "$IMAGE_TAG" "$(cat /etc/timezone 2>/dev/null)" \
+        > "$compose_dir/.env"
     log_info "Starting Tidal satellite (server $TIDAL_SATELLITE_SERVER, images $IMAGE_TAG)..."
-    if ! ( cd "$_sat_compose_dir" && docker compose pull && docker compose up -d ); then
-        log_error "Tidal satellite failed to start (docker compose pull/up in $_sat_compose_dir)"
+    # shellcheck source=common/pull-images.sh
+    source "$COMMON/pull-images.sh"
+    if ! ( cd "$compose_dir" && pull_compose_images log_info 1024 && docker compose up -d ); then
+        log_error "Tidal satellite failed to start (image pull or docker compose up in $compose_dir)"
         exit 1
     fi
-    # tidal-connect waits for a healthy tidal-relay and runs its first
-    # healthcheck 30 s after start: allow 2 min.
-    if ! verify_compose_stack "$_sat_compose_dir/docker-compose.yml" "tidal-satellite" 24 5; then
+    if ! verify_compose_stack "$compose_dir/docker-compose.yml" "tidal-satellite" 24 5; then
         log_error "Tidal satellite not healthy within the install window"
         exit 1
     fi
-    unset _sat_compose_dir _sat_tz
-    checkpoint_done "tidal-satellite"
-  fi
+}
+if [[ -z "$TIDAL_SATELLITE_SERVER" ]]; then
+    rm -rf "$CLIENT_DIR/tidal-satellite"
+else
+    run_checkpointed_phase "tidal-satellite" \
+        "Tidal satellite already set up (checkpoint), skipping" _phase_tidal_satellite
 fi
 
 # ══════════════════════════════════════════════════════════════════
@@ -1473,9 +1436,13 @@ fi
 # ══════════════════════════════════════════════════════════════════
 set_module "finalize"
 
-# Final package refresh
+# Final package refresh: a retry for an earlier upgrade that failed or
+# was skipped by a checkpoint resume. install_dependencies sets
+# APT_UPGRADE_DONE=true when its own update + dist-upgrade succeeded.
 if [[ "$SKIP_UPGRADE" == "true" ]]; then
     log_info "Skipping final package refresh (SKIP_UPGRADE=true)"
+elif [[ "${APT_UPGRADE_DONE:-false}" == "true" ]]; then
+    log_info "Skipping final package refresh (packages upgraded earlier in this run)"
 else
     log_info "Final package refresh..."
     # Wait for apt lock (reuse from install-deps module if sourced)
@@ -1490,6 +1457,10 @@ else
         log_info "Final package refresh complete"
     fi
 fi
+
+# Boot-partition write protocol shared by the /usr/local/bin writers
+# below (save-diagnostics, backup-mpd, backup-snapmulti-state).
+install -D -m 644 "$COMMON/boot-write.sh" /usr/local/lib/snapmulti/boot-write.sh
 
 # Diagnostic log persistence
 resolve_first_existing_file DIAG_SCRIPT "save-diagnostics.sh" \

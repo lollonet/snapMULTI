@@ -43,6 +43,10 @@
 
 # shellcheck disable=SC2154  # MODE / helpers come from device-smoke.sh
 
+# env_get for the .env reads below (device-smoke.sh has usually sourced it).
+# shellcheck source=../common/env-reader.sh
+declare -F env_get >/dev/null 2>&1 || source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../common/env-reader.sh"
+
 _AL_FLAP_WINDOW_S=60       # log window scanned for reconnect lines
 _AL_FLAP_FAIL_THRESHOLD=3  # reconnects in the window => fail (1-2 = transient)
 _AL_BOOT_GRACE_S=120       # below this uptime, demote findings to INFO
@@ -174,8 +178,8 @@ _al_client_identity() {
     local env_file="${CLIENT_DIR:-/opt/snapclient}/.env"
     [[ -f "$env_file" ]] || return
     local cid host
-    cid=$(grep -E '^CLIENT_ID=' "$env_file" 2>/dev/null | head -1 | cut -d= -f2-)
-    host=$(grep -E '^SNAPSERVER_HOST=' "$env_file" 2>/dev/null | head -1 | cut -d= -f2-)
+    cid=$(env_get CLIENT_ID "$env_file" none)
+    host=$(env_get SNAPSERVER_HOST "$env_file" none)
     [[ -z "$cid" ]] && cid="snapclient-$(hostname 2>/dev/null || echo unknown)"
     # both-mode: the local client talks to the server on this same host.
     [[ -z "$host" ]] && host="127.0.0.1"

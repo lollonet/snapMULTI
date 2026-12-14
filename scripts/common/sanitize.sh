@@ -10,11 +10,6 @@ sanitize_device_name() {
     printf '%s' "$1" | tr -cd 'A-Za-z0-9 ._-'
 }
 
-# Alias for backward compatibility (both use same safe character set)
-sanitize_airplay_name() {
-    sanitize_device_name "$1"
-}
-
 # Sanitize hostname/IP: alphanumeric, dots, hyphens only
 # Used for NFS servers, SMB servers, and any network hostname
 # Truncates to RFC 1123 max (253 chars total)

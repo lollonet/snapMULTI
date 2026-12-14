@@ -12,13 +12,12 @@ set -euo pipefail
 INSTALL_DIR="${INSTALL_DIR:-/opt/snapmulti}"
 [[ -d "$INSTALL_DIR" ]] || exit 0
 
-if [[ -z "${BOOT:-}" ]]; then
-    if [[ -d /boot/firmware ]]; then
-        BOOT=/boot/firmware
-    else
-        BOOT=/boot
-    fi
-fi
+# Boot-partition write protocol (lock, remount rw, restore). Installed in
+# /usr/local/lib/snapmulti; next to this script in the source tree.
+_boot_write_lib=/usr/local/lib/snapmulti/boot-write.sh
+[[ -f "$_boot_write_lib" ]] || _boot_write_lib="$(dirname "${BASH_SOURCE[0]}")/boot-write.sh"
+# shellcheck source=boot-write.sh
+source "$_boot_write_lib"
 
 BACKUP_DIR="$BOOT/snapmulti-backup"
 BACKUP_DB="$BACKUP_DIR/mpd/data/mpd.db"
@@ -35,12 +34,9 @@ mpd_db_valid() {
 # boot partition back to ro if this run remounted it rw.
 MPD_DB=""
 container_copy=""
-boot_was_ro=false
 cleanup() {
     [[ -n "$container_copy" ]] && rm -f "$container_copy"
-    if [[ "$boot_was_ro" == "true" ]]; then
-        mount -o remount,ro "$BOOT" 2>/dev/null || true
-    fi
+    boot_write_restore
 }
 trap cleanup EXIT
 
@@ -79,24 +75,7 @@ if [[ -z "$MPD_DB" ]]; then
     exit 0
 fi
 
-# Serialise /boot/firmware mount/write with sibling backup scripts. Without
-# this lock the EXIT trap of a concurrent writer (e.g. backup-snapmulti-state
-# triggered by snapmulti-state-backup.path / .timer at the same tick) can
-# remount the partition ro between our findmnt check and the mkdir/cp below,
-# producing 'cannot create directory: Read-only file system' on a fs we just
-# successfully validated as rw. Observed on snapvideo 2026-05-29 17:16:44:
-# state-backup + mpd-backup fired in the same second, state-backup's cleanup
-# remounted ro mid-flight, mpd-backup hit the race.
-# (SNAPMULTI_BOOT_LOCK only relocates the lock for the test suite.)
-if [[ -n "${SNAPMULTI_BOOT_LOCK:-}" ]]; then
-    exec 9>"$SNAPMULTI_BOOT_LOCK"
-else
-    exec 9>/run/snapmulti-boot-write.lock
-fi
-if ! flock -w 60 9; then
-    logger -t backup-mpd "skipped: could not acquire /run/snapmulti-boot-write.lock within 60s"
-    exit 0
-fi
+boot_write_lock backup-mpd || exit 0
 
 # Unchanged since the last run (the usual daily case): no remount, no FAT write.
 if cmp -s "$MPD_DB" "$BACKUP_DB"; then
@@ -104,23 +83,7 @@ if cmp -s "$MPD_DB" "$BACKUP_DB"; then
     exit 0
 fi
 
-# Preserve prior boot partition mount state. Defensive consistency
-# with backup-snapmulti-state.sh: this script's trigger is the
-# snapmulti-backup.timer which doesn't fire during firstboot, but
-# match the safe pattern so a future trigger-on-install path can't
-# leave /boot/firmware ro mid-install.
-if findmnt -n -o OPTIONS "$BOOT" 2>/dev/null | tr ',' '\n' | grep -qx ro; then
-    boot_was_ro=true
-fi
-
-mount_err=$(mount -o remount,rw "$BOOT" 2>&1 || true)
-
-# mount(8) can return 0 silently while fs stays ro (snapvideo 2026-05-29 first-boot race); exit 0 so transient remount failure doesn't degrade /status for 24h.
-if findmnt -n -o OPTIONS "$BOOT" 2>/dev/null | tr ',' '\n' | grep -qx ro; then
-    logger -t backup-mpd \
-        "skipped: $BOOT failed to remount rw (mount err: ${mount_err:-none}) — will retry next timer tick"
-    exit 0
-fi
+boot_write_rw backup-mpd || exit 0
 
 mkdir -p "$BACKUP_DIR/mpd/data"
 # Leftovers of runs killed mid-copy (other PIDs).

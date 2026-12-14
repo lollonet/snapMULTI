@@ -19,10 +19,10 @@ if [[ -n "${UNIFIED_LOG:-}" ]]; then
     export UNIFIED_LOG="/dev/null"
 fi
 
-# shellcheck source=common/logging.sh
-source "$SCRIPT_DIR/common/logging.sh"
+# shellcheck source=common/unified-log.sh
+source "$SCRIPT_DIR/common/unified-log.sh"
 
-# unified-log.sh (transitively sourced by logging.sh) already defines
+# unified-log.sh already defines
 # log_info / log_warn / log_error / log_ok plus the info / warn / error
 # back-compat aliases. The source guard in unified-log.sh makes the
 # re-source attempted by pull-images.sh a no-op, so no manual wrappers
@@ -36,23 +36,10 @@ source "$SCRIPT_DIR/common/resource-detect.sh"
 source "$SCRIPT_DIR/common/pull-images.sh"
 # shellcheck source=common/systemd-snippets.sh
 source "$SCRIPT_DIR/common/systemd-snippets.sh"
-# Guarded source: custom-built trees without the helper fall through to
-# the legacy IMAGE_TAG-only path. Inline `derive_image_tag` fallback
-# below preserves today's behaviour when the file is absent.
-if [[ -f "$SCRIPT_DIR/common/release-manifest.sh" ]]; then
-    # shellcheck source=common/release-manifest.sh
-    source "$SCRIPT_DIR/common/release-manifest.sh"
-else
-    # Minimal inline shim — only derive_image_tag is consumed below.
-    derive_image_tag() {
-        local e="${1:-}" f="${2:-}"
-        e="${e#"${e%%[![:space:]]*}"}"; e="${e%"${e##*[![:space:]]}"}"
-        f="${f#"${f%%[![:space:]]*}"}"; f="${f%"${f##*[![:space:]]}"}"
-        if [[ -n "$e" ]]; then printf '%s\n' "$e"
-        elif [[ -n "$f" ]]; then printf '%s\n' "$f"
-        else printf 'latest\n'; fi
-    }
-fi
+# shellcheck source=common/release-manifest.sh
+source "$SCRIPT_DIR/common/release-manifest.sh"
+# shellcheck source=common/env-reader.sh
+source "$SCRIPT_DIR/common/env-reader.sh"
 
 # Global: set by preflight_checks based on architecture
 IS_ARM=false
@@ -590,19 +577,32 @@ install_docker() {
 
     # Enable cgroup memory controller for Docker resource limits on Pi.
     # Without this, deploy.resources.limits.memory in docker-compose.yml is
-    # ignored. The helper is idempotent (grep-before-sed); detect whether
-    # we actually mutated cmdline.txt by checking presence pre- and
-    # post-call so we don't emit the "reboot required" warn on re-runs.
-    local _cmdline _had_cgroup
+    # ignored. The helper is idempotent and always runs: a cmdline.txt
+    # that already has `cgroup_enable=memory` can still carry
+    # `cgroup_disable=memory` or lack `cgroup_memory=1`.
+    local _cmdline _cmdline_before
     _cmdline=$(cmdline_path 2>/dev/null || true)
     if [[ -n "$_cmdline" ]]; then
-        _had_cgroup=0
-        grep -q "cgroup_enable=memory" "$_cmdline" 2>/dev/null && _had_cgroup=1
-        if (( _had_cgroup == 0 )); then
-            info "Enabling cgroup memory controller in $_cmdline..."
-            cmdline_ensure_memory_cgroup
-            warn "Reboot required for memory limits to take effect"
+        _cmdline_before=$(cat "$_cmdline")
+        if ! cmdline_ensure_memory_cgroup; then
+            error "Could not enable the cgroup memory controller in $_cmdline"
+            exit 1
         fi
+        if [[ "$(cat "$_cmdline")" != "$_cmdline_before" ]]; then
+            info "Enabled cgroup memory controller in $_cmdline"
+        fi
+    fi
+    # Containers created without the memory controller keep
+    # HostConfig.Memory=0 for life. SD installs boot with it (prepare-sd);
+    # a manual install stops here until the reboot.
+    if ! memory_cgroup_active; then
+        error "The running kernel has no memory cgroup: Docker would ignore the container memory limits."
+        if [[ -n "$_cmdline" ]]; then
+            error "$_cmdline enables it. Reboot, then run deploy.sh again."
+        else
+            error "Enable the memory controller on the kernel command line, reboot, then run deploy.sh again."
+        fi
+        exit 1
     fi
 
     ok "Docker ready"
@@ -1127,7 +1127,8 @@ verify_services() {
     # healthcheck/stability grace window instead of failing seconds before the
     # next successful health probe.
     local start_period
-    start_period=$(grep '^MPD_START_PERIOD=' "$ENV_FILE" 2>/dev/null | cut -d= -f2 | tr -d 's')
+    start_period=$(env_get MPD_START_PERIOD "$ENV_FILE" trim)
+    start_period=${start_period//s/}
     start_period=${start_period:-30}
     local wait_seconds=15
     local floor_seconds=180
@@ -1204,8 +1205,8 @@ install_systemd_service() {
     local music_path_from_env=""
     local music_source_from_env=""
     if [[ -f "$ENV_FILE" ]]; then
-        music_path_from_env=$(grep -m1 '^MUSIC_PATH=' "$ENV_FILE" 2>/dev/null | cut -d= -f2- | tr -d '"' || true)
-        music_source_from_env=$(grep -m1 '^MUSIC_SOURCE=' "$ENV_FILE" 2>/dev/null | cut -d= -f2- | tr -d '"' || true)
+        music_path_from_env=$(env_get MUSIC_PATH "$ENV_FILE" trim)
+        music_source_from_env=$(env_get MUSIC_SOURCE "$ENV_FILE" trim)
     fi
     if [[ -n "$music_path_from_env" ]] \
        && [[ "$music_path_from_env" != "${PROJECT_ROOT}"* ]]; then
@@ -1268,21 +1269,6 @@ $(avahi_daemon_ready_execstartpre)
 # Explicit deploy request: apply all resource changes after state restore.
 # Keep the request on failure so a retry cannot silently retain old limits.
 ExecStartPre=/bin/sh -c 'if [ -f /run/snapmulti-server-recreate ]; then /usr/bin/docker compose up -d --force-recreate && /usr/bin/rm -f /run/snapmulti-server-recreate; fi'
-# Detect-and-recreate on mem_limit drift, symmetric to snapclient.service
-# (PR #393). The first systemd-managed compose up during firstboot runs
-# BEFORE the final
-# reboot that activates cgroup memory v2 (cmdline_ensure_memory_cgroup
-# patches cmdline.txt but takes effect only after reboot). The resulting
-# containers are therefore created without cgroup memory v2 →
-# HostConfig.Memory=0. The next boot's systemd start runs
-# plain \`compose up -d\`, which is idempotent on existing containers and
-# keeps the limit-less ones. We probe snapserver (representative of the
-# stack — they're all created together) and force-recreate the whole
-# compose project exactly once when drift is detected. Empty inspect
-# output (fresh reflash, no container yet) returns "", neither "0" nor a
-# byte count, so the recreate is skipped — ExecStart will create the
-# containers fresh with proper limits.
-$(mem_drift_recreate_execstartpre snapserver "${PROJECT_ROOT}")
 ExecStart=/usr/bin/docker compose up -d
 # Self-heal mDNS publish race: 12 s after compose up, query the local
 # avahi cache for \`_snapcast._tcp\`. If the PTR record is present but
@@ -1390,11 +1376,20 @@ install_snapmulti_state_restore() {
         warn "backup-snapmulti-state.sh not staged — state changes will NOT be backed up to boot partition"
         return 0
     fi
+    local bk_dir
+    bk_dir="$(dirname "$backup_src")"
+    # The backup script sources the boot-partition write protocol from
+    # /usr/local/lib/snapmulti; install it before the units can fire.
+    # The backup is optional: a bundle without the library skips it.
+    if [[ -f "$bk_dir/boot-write.sh" ]]; then
+        install -D -m 0644 "$bk_dir/boot-write.sh" /usr/local/lib/snapmulti/boot-write.sh
+    elif grep -q 'boot-write\.sh' "$backup_src"; then
+        warn "boot-write.sh missing next to $backup_src — state changes will NOT be backed up to boot partition"
+        return 0
+    fi
     install -m 0755 "$backup_src" "$backup_dst"
     ok "Installed $backup_dst"
 
-    local bk_dir
-    bk_dir="$(dirname "$backup_src")"
     if [[ -f "$bk_dir/snapmulti-state-backup.service" && \
           -f "$bk_dir/snapmulti-state-backup.path" && \
           -f "$bk_dir/snapmulti-state-backup.timer" ]]; then

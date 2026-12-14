@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Static + functional checks for the logging.sh → unified-log.sh
-# consolidation.
+# Static + functional checks for unified-log.sh, the single logging
+# module.
 #
 # Invariants we guard:
-#   1. logging.sh is a thin shim that sources unified-log.sh.
+#   1. No logging.sh shim: callers source unified-log.sh directly.
 #   2. unified-log.sh exports the full API surface (both legacy
 #      info/ok/warn/error/step/debug AND log_info/log_warn/log_error/
 #      log_ok/log_and_tty).
@@ -15,7 +15,6 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-LOGGING_SH="$SCRIPT_DIR/../scripts/common/logging.sh"
 UNIFIED_LOG_SH="$SCRIPT_DIR/../scripts/common/unified-log.sh"
 
 pass=0
@@ -56,23 +55,9 @@ assert_not_contains() {
 
 echo "=== Static checks ==="
 
-assert '[[ -f "$LOGGING_SH" ]]' "logging.sh exists"
+assert '[[ ! -e "$SCRIPT_DIR/../scripts/common/logging.sh" ]]' "no logging.sh shim"
 assert '[[ -f "$UNIFIED_LOG_SH" ]]' "unified-log.sh exists"
-assert 'bash -n "$LOGGING_SH"' "logging.sh: bash -n clean"
 assert 'bash -n "$UNIFIED_LOG_SH"' "unified-log.sh: bash -n clean"
-
-# logging.sh must be a thin shim — under 30 LOC and source unified-log.sh.
-loc=$(grep -cvE '^\s*(#|$)' "$LOGGING_SH")
-if (( loc <= 10 )); then
-    echo "  PASS: logging.sh is a thin shim ($loc non-comment lines)"
-    pass=$((pass + 1))
-else
-    echo "  FAIL: logging.sh has $loc non-comment lines (expected <=10 — should be a shim)"
-    fail=$((fail + 1))
-fi
-
-assert 'grep -qE "source.*unified-log\\.sh" "$LOGGING_SH"' \
-       "logging.sh sources unified-log.sh"
 
 # unified-log.sh must define both legacy and log_* APIs.
 for fn in info ok warn error step debug log_info log_warn log_error log_ok log_and_tty log_msg; do
@@ -129,7 +114,7 @@ echo "=== Functional: interactive mode (UNIFIED_LOG unwritable) ==="
 
 # Force unwritable UNIFIED_LOG by pointing at a path under /proc (read-only).
 out=$(UNIFIED_LOG=/proc/snapmulti-cant-write-here bash -c "
-    source '$LOGGING_SH'
+    source '$UNIFIED_LOG_SH'
     info 'msg-info'
     warn 'msg-warn'
     error 'msg-error'
@@ -149,7 +134,7 @@ assert_contains "$out" "[INFO] msg-log-info" "log_info() prints to stderr (parit
 
 # debug() must be silent without DEBUG=1.
 silent=$(UNIFIED_LOG=/proc/snapmulti-cant-write bash -c "
-    source '$LOGGING_SH'
+    source '$UNIFIED_LOG_SH'
     debug 'should-not-appear'
 " 2>&1 || true)
 assert_not_contains "$silent" "should-not-appear" \
@@ -166,7 +151,7 @@ trap "rm -f '$tmp_log'" EXIT
 # Force interactive-detection off by pointing at a writable file. Capture
 # stdout+stderr — install-chain mode must NOT emit anything to stderr.
 combined=$(UNIFIED_LOG="$tmp_log" PROGRESS_TTY=/dev/null bash -c "
-    source '$LOGGING_SH'
+    source '$UNIFIED_LOG_SH'
     info 'install-info'
     error 'install-error'
     log_and_tty 'install-tty'
@@ -189,7 +174,7 @@ assert_contains "$file_contents" "install-tty" "log file gets log_and_tty body"
 # (the install-chain branch of log_msg has no level filter).
 debug_log_off=$(mktemp /tmp/snapmulti-debug-off-XXXXXX)
 DEBUG=0 UNIFIED_LOG="$debug_log_off" PROGRESS_TTY=/dev/null bash -c "
-    source '$LOGGING_SH'
+    source '$UNIFIED_LOG_SH'
     debug 'debug-off-should-not-appear'
 " 2>&1
 debug_off_contents=$(cat "$debug_log_off")
@@ -200,7 +185,7 @@ assert_not_contains "$debug_off_contents" "debug-off-should-not-appear" \
 # Install-chain mode + DEBUG=1: debug() DOES write.
 debug_log_on=$(mktemp /tmp/snapmulti-debug-on-XXXXXX)
 DEBUG=1 UNIFIED_LOG="$debug_log_on" PROGRESS_TTY=/dev/null bash -c "
-    source '$LOGGING_SH'
+    source '$UNIFIED_LOG_SH'
     debug 'debug-on-should-appear'
 " 2>&1
 debug_on_contents=$(cat "$debug_log_on")

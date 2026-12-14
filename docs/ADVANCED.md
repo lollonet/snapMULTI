@@ -174,6 +174,8 @@ cd snapMULTI
 sudo bash scripts/deploy.sh        # interactive: detects hardware, writes .env, pulls images
 ```
 
+On a Raspberry Pi whose kernel runs without the memory cgroup, `deploy.sh` (and the client `setup.sh`) enables it in `cmdline.txt` and stops: reboot, then run it again. Containers created without it would ignore their memory limits. SD cards prepared with `prepare-sd` boot with it already.
+
 For full manual control:
 
 ```bash
