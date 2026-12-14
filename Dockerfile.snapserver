@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM alpine:3.23 AS builder
+FROM alpine:3.25 AS builder
 
 RUN --mount=type=cache,target=/var/cache/apk \
     apk add \
@@ -39,14 +39,14 @@ RUN --mount=type=cache,target=/build/build/CMakeFiles \
 # bindings for rollup + swc not installed cross-platform). Removing the lockfile
 # and using npm install is the documented workaround. Version pinning comes from
 # the fixed v0.9.3 tag instead.
-FROM node:26-alpine3.23@sha256:bc2b334006f15c7167bbeb2f08f28c2df883f7594a0470e04454ebe7560cfe68 AS snapweb-builder
+FROM node:26-alpine3.23@sha256:b8c56f4bf34a261b6f580d6b0bc56cee3bd0271208a8457935d47d5778b411cc AS snapweb-builder
 WORKDIR /build
 RUN apk add --no-cache git && \
     git clone --depth 1 --branch v0.9.3 https://github.com/snapcast/snapweb.git . && \
     rm -f package-lock.json && \
     npm install && npm run build
 
-FROM alpine:3.23
+FROM alpine:3.25
 
 RUN --mount=type=cache,target=/var/cache/apk \
     apk add \
