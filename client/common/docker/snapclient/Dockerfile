@@ -52,8 +52,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libasound2 \
     libasound2-plugins \
     alsa-utils \
-    libboost-system-dev \
-    libboost-program-options-dev \
+    libboost-system1.74.0 \
+    libboost-program-options1.74.0 \
     libavahi-client3 \
     libflac12 \
     libogg0 \
