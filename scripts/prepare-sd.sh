@@ -960,6 +960,12 @@ find "$DEST" -type d -name '__MACOSX' -exec rm -rf {} + 2>/dev/null || true
 # automatically when HEAD is not exactly on a tag, which is the disambiguation we
 # want for both reflash debug and post-release device-state forensics.
 VERSION=$(git -C "$PROJECT_DIR" describe --tags 2>/dev/null || echo "dev")
+# Candidate versions retain the commit forensics suffix <release>-g<shortsha>.
+if [[ "$MANIFEST_IMAGE_SET" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc[1-9][0-9]*$ && "$MANIFEST_RELEASE" == "v$MANIFEST_IMAGE_SET" ]]; then
+    SHORT_SHA=$(git -C "$PROJECT_DIR" rev-parse --short HEAD 2>/dev/null || true)
+    VERSION="$MANIFEST_RELEASE"
+    if [[ -n "$SHORT_SHA" ]]; then VERSION="${MANIFEST_RELEASE}-g${SHORT_SHA}"; fi
+fi
 if install_profile_needs_server_stack "$INSTALL_TYPE"; then
     echo "$VERSION" > "$DEST/server/.version"
 fi

@@ -53,8 +53,13 @@ jobs:
           IMAGE_SET=$(jq -r '.image_set' release-manifest.json)
           RELEASE=$(jq -r '.snapmulti_release' release-manifest.json)
           REBUILD=$(jq -r '.requires_image_rebuild' release-manifest.json)
-          if [[ ! "$IMAGE_SET" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::image_set '$IMAGE_SET' does not match X.Y.Z"
+          if [[ "$IMAGE_SET" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc[1-9][0-9]*$ ]]; then
+            if [[ "$RELEASE" != "v$IMAGE_SET" || "$REBUILD" != false || "$GITHUB_REF" == refs/tags/* ]]; then
+              echo "::error::Candidates require a matching prebuilt image set on a branch"
+              exit 1
+            fi
+          elif [[ ! "$IMAGE_SET" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid image_set '$IMAGE_SET'"
             exit 1
           fi
           if [[ "$REBUILD" != "true" && "$REBUILD" != "false" ]]; then
@@ -77,6 +82,10 @@ jobs:
           MANIFEST_RELEASE: ${{ steps.manifest.outputs.release }}
         run: |
           set -euo pipefail
+          if [[ "$MANIFEST_IMAGE_SET" == *-rc* && "$FORCE_REBUILD" == "true" ]]; then
+            echo "::error::Cannot overwrite a prebuilt candidate"
+            exit 1
+          fi
           if [[ "$FORCE_REBUILD" == "true" ]] \
               || [[ "$USE_SANTCASP" == "true" ]] \
               || [[ "$MANIFEST_REBUILD" == "true" ]]; then
