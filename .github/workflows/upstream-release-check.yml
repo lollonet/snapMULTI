@@ -77,23 +77,17 @@ jobs:
                        | head -1 | cut -d= -f2)
               ;;
             go-librespot)
-              # image: ghcr.io/devgianlu/go-librespot:v0.7.1
+              # image: ghcr.io/devgianlu/go-librespot:v0.10.8
               pinned=$(grep -oE 'devgianlu/go-librespot:v[0-9.]+' docker-compose.yml \
                        | head -1 | cut -d: -f2)
               ;;
             myMPD)
-              # Pinned as `:latest` — always flag the upstream tag as
-              # informational so reviewer can decide if reproducibility
-              # is worth pinning.
               pinned=$(sed -nE 's/^[[:space:]]*image:[[:space:]]*ghcr.io\/jcorporation\/mympd\/mympd:([^[:space:]]+).*/\1/p' docker-compose.yml | head -n 1)
               [[ -n "$pinned" ]] || { echo 'Cannot resolve myMPD pin'; exit 1; }
               ;;
             shairport-sync)
-              # Installed via Alpine apk — upstream tag rarely matches
-              # Alpine's bundled version. Surface upstream cadence so
-              # reviewer can decide when to bump Alpine vs. switch to
-              # a source build.
-              pinned='alpine-apk'
+              pinned=$(sed -nE 's/^ARG SHAIRPORT_VERSION=([0-9.]+)$/\1/p' Dockerfile.shairport-sync)
+              [[ -n "$pinned" ]] || { echo 'Cannot resolve Shairport Sync pin'; exit 1; }
               ;;
             *)
               echo "::error::Unknown matrix name: ${NAME}"
@@ -110,10 +104,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "latest=${latest} pinned=${pinned}"
 
-          # Stale = pinned doesn't equal the upstream tag. For the
-          # `:latest` and `alpine-apk` pseudo-pins we always flag
-          # stale (the issue is informational, not blocking).
-          if [[ "${pinned}" == "${latest}" ]]; then
+          if [[ "${pinned#v}" == "${latest#v}" ]]; then
             echo "stale=false" >> "$GITHUB_OUTPUT"
           else
             echo "stale=true" >> "$GITHUB_OUTPUT"
@@ -130,7 +121,7 @@ jobs:
           set -euo pipefail
           # De-dupe on exact version prefix across both open and closed
           # upstream-bump issues so a closed "won't bump" issue (e.g.
-          # shairport-sync 5.x while tracked in #611) is not recreated
+          # an intentionally held upstream release) is not recreated
           # every Monday. Prefer an open issue if both open and closed exist.
           title_prefix="[upstream] ${NAME} ${LATEST} "
           match=$(gh issue list \
