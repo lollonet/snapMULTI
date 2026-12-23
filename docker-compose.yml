@@ -186,6 +186,7 @@ services:
 
   mympd:
     image: ghcr.io/jcorporation/mympd/mympd:26.1.3
+    entrypoint: ["/bin/sh", "/etc/snapmulti/mympd-start.sh"]
     container_name: mympd
     restart: unless-stopped
     network_mode: host
@@ -198,6 +199,8 @@ services:
       - /tmp:size=32M
     user: "${PUID:-1000}:${PGID:-1000}"
     volumes:
+      - ./config/mympd-start.sh:/etc/snapmulti/mympd-start.sh:ro
+      - ./config/mympd-home.jsonl:/etc/snapmulti/mympd-home.jsonl:ro
       - ./mympd/workdir:/var/lib/mympd
       - ./mympd/cachedir:/var/cache/mympd
       - *music-volume

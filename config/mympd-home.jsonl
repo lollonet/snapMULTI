@@ -1,0 +1,4 @@
+{"type": "icon", "name": "Album", "ligature": "album", "bgcolor": "", "color": "", "image": "", "cmd": "appGoto", "options": ["Browse", "Database", "AlbumList"]}
+{"type": "icon", "name": "Playlist", "ligature": "playlist_play", "bgcolor": "", "color": "", "image": "", "cmd": "appGoto", "options": ["Browse", "Playlist", "List"]}
+{"type": "icon", "name": "Radio preferite", "ligature": "radio", "bgcolor": "", "color": "", "image": "", "cmd": "appGoto", "options": ["Browse", "Radio", "Favorites"]}
+{"type": "icon", "name": "Coda di riproduzione", "ligature": "queue_music", "bgcolor": "", "color": "", "image": "", "cmd": "appGoto", "options": ["Queue", "Current"]}
