@@ -1,8 +1,23 @@
 # syntax=docker/dockerfile:1
-FROM alpine:3.25
+FROM alpine:3.25 AS builder
+ARG SHAIRPORT_VERSION=5.8.2
+WORKDIR /build
+RUN apk add --no-cache autoconf automake avahi-dev build-base curl ffmpeg-dev glib-dev \
+    libconfig-dev libtool openssl-dev popt-dev soxr-dev xmltoman
+RUN curl -fsSL "https://codeload.github.com/mikebrady/shairport-sync/tar.gz/refs/tags/${SHAIRPORT_VERSION}" -o source.tar.gz \
+    && echo '076aa6f2231a48d7b88687ae9c083028eec357bdad7031e736282b5f1d061b84  source.tar.gz' > source.sha256 \
+    && sha256sum -c source.sha256 \
+    && tar -xzf source.tar.gz --strip-components=1 \
+    && autoreconf -fi \
+    && ./configure --prefix=/usr --sysconfdir=/etc --with-piddir=/run \
+        --with-ffmpeg --with-avahi --with-ssl=openssl --with-soxr --with-pipe \
+        --with-metadata --with-metadata-pipe --with-dbus-interface --with-mpris-interface \
+    && make -j4
 
-RUN --mount=type=cache,target=/var/cache/apk \
-    apk add shairport-sync bash
+FROM alpine:3.25
+RUN apk add --no-cache avahi-libs bash ffmpeg-libavformat ffmpeg-libswresample glib libconfig libssl3 popt soxr
+COPY --from=builder /build/shairport-sync /usr/bin/shairport-sync
+RUN shairport-sync -V
 
 RUN mkdir -p /audio
 
