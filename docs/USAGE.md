@@ -21,6 +21,8 @@ Server stack (7 containers, host networking):
 | `tidal-relay` | Optional (`tidal-relay` profile): Tidal from a Pi satellite for non-ARM servers — see [ADVANCED.md](ADVANCED.md#tidal-on-a-non-arm-server) | 4954, 4955 |
 | `metadata` | Cover art + track info | 8082 (WS), 8083 (HTTP) — see [CLIENT-METADATA.md](CLIENT-METADATA.md) for integration patterns |
 
+At startup, myMPD adds shortcuts to albums, playlists, favorite radio stations and the playback queue if the Home screen is empty.
+
 Audio chain: source → FIFO pipe in `/audio/` → snapserver → FLAC over network → snapclient → ALSA out. Unified format `44100:16:2` (44.1 kHz / 16-bit / stereo) across all sources, no resampling.
 
 Client stack (3 containers on Pi 3/4/5; native snapclient `.deb` on Pi Zero 2W):
