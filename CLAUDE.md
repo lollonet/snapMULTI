@@ -218,4 +218,4 @@ When a contributor proposes one of these, point to this section and ask for the 
 
 ## Memory
 
-Do not update any note when work is done. On the maintainer's machine, report decisions, dates, promises, device tests and traps to the coordinating thread, which keeps the project memory following `~/Code/second-brain/memoria/REGOLA.md`.
+Do not update any note when work is done. On the maintainer's machine, report decisions, dates, promises, device tests and traps to the coordinating thread, which keeps the project memory following `~/Code/second-brain/memoria/REGOLA.md`. Never report secrets or third-party personal data.
