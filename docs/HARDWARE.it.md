@@ -239,10 +239,10 @@ Configurazione del firewall (regole `ufw`) e setup QoS / `cake` qdisc sono docum
 |----------|------------|
 | `lollonet/snapmulti-server:<image-set>` | ~80–120 MB |
 | `lollonet/snapmulti-airplay:<image-set>` | ~30–50 MB |
-| `ghcr.io/devgianlu/go-librespot:v0.7.4` | ~30–50 MB |
+| `ghcr.io/devgianlu/go-librespot:v0.10.8` | ~30–50 MB |
 | `lollonet/snapmulti-mpd:<image-set>` | ~50–80 MB |
 | `lollonet/snapmulti-metadata:<image-set>` | ~60–80 MB |
-| `ghcr.io/jcorporation/mympd/mympd:25.2.2` | ~30–50 MB |
+| `ghcr.io/jcorporation/mympd/mympd:26.1.3` | ~30–50 MB |
 | `lollonet/snapmulti-tidal:<image-set>` | ~200–300 MB |
 
 **Immagini client** (dalla directory [client](../client/)):

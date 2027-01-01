@@ -1,5 +1,5 @@
 {
-  "snapmulti_release": "v0.8.8",
-  "image_set": "0.8.8",
-  "requires_image_rebuild": true
+  "snapmulti_release": "v0.8.9-rc2",
+  "image_set": "0.8.9-rc2",
+  "requires_image_rebuild": false
 }

@@ -2758,6 +2758,34 @@ def _parse_version_tuple(version: str) -> tuple[int, ...] | None:
         return None
 
 
+def _update_available(current: str, latest: str) -> bool:
+    """Compare stable releases and numbered candidates, including four-part releases."""
+    if not latest:
+        return False
+
+    def version_key(value: str) -> tuple[tuple[int, ...], bool, int] | None:
+        match = re.fullmatch(
+            r"v?([0-9]+(?:[.][0-9]+){2,3})(?:-rc([1-9][0-9]*))?", value
+        )
+        if not match:
+            return None
+        candidate = match.group(2)
+        base = _parse_version_tuple(match.group(1))
+        if base is None:
+            return None
+        return (
+            base,
+            candidate is None,
+            int(candidate or 0),
+        )
+
+    installed = version_key(current)
+    published = version_key(latest)
+    if installed is None or published is None:
+        return latest.lstrip("v") != current.lstrip("v")
+    return published > installed
+
+
 async def handle_version(request: web.Request) -> web.Response:
     """Version check endpoint — returns current snapmulti_release, image_set, and latest from GitHub."""
     import time
@@ -2806,14 +2834,7 @@ async def handle_version(request: web.Request) -> web.Response:
     # so a tag-without-publish workflow can have current AHEAD of latest. Plain
     # `latest != current` then wrongly flags update_available=true and the
     # /status page renders the misleading "Update available: 0.7.9.5 -> 0.7.9.3".
-    # Compare numeric tuples instead; fall back to `!=` only when one side is
-    # unparseable (dev clone, pre-release tag, etc.).
-    current_tuple = _parse_version_tuple(current_clean)
-    latest_tuple = _parse_version_tuple(latest_clean) if latest else None
-    if current_tuple is not None and latest_tuple is not None:
-        update_available = latest_tuple > current_tuple
-    else:
-        update_available = bool(latest and latest != current_clean)
+    update_available = _update_available(current_clean, latest_clean)
 
     return web.json_response(
         {

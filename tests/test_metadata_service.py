@@ -210,16 +210,21 @@ class TestUpdateAvailableSemverComparison:
 
     @staticmethod
     def _is_update(module, current: str, latest: str) -> bool:
-        # Mirror handle_version's comparison block — must stay in sync with
-        # docker/metadata-service/metadata-service.py:handle_version.
-        # Both sides are v-stripped FIRST to match production exactly.
-        current_clean = current.lstrip("v")
-        latest_clean = (latest or current).lstrip("v")
-        current_tuple = module._parse_version_tuple(current_clean)
-        latest_tuple = module._parse_version_tuple(latest_clean) if latest else None
-        if current_tuple is not None and latest_tuple is not None:
-            return latest_tuple > current_tuple
-        return bool(latest and latest != current_clean)
+        return module._update_available(current, latest)
+
+    def test_candidate_order(self, metadata_service_module):
+        check = metadata_service_module._update_available
+        assert not check("0.8.9-rc2", "0.8.6")
+        assert check("v0.8.9-rc2", "0.8.9")
+        assert not check("0.8.9", "0.8.9-rc2")
+        assert check("0.8.9-rc2", "0.8.9-rc10")
+
+    def test_mixed_versions_and_git_describe(self, metadata_service_module):
+        check = metadata_service_module._update_available
+        assert check("0.8.9", "0.8.9.1")
+        assert check("0.8.9-rc2", "0.8.9.1")
+        assert not check("0.8.9.1", "0.8.9")
+        assert check("v0.8.8-12-gabcdef", "0.8.8")
 
     def test_current_ahead_of_latest_no_update(self, metadata_service_module):
         # The exact snapvideo scenario.

@@ -1186,6 +1186,14 @@ try {
 } catch {
     $gitVersion = 'dev'
 }
+# Candidate versions retain the commit forensics suffix <release>-g<shortsha>.
+if ($ManifestImageSet -cmatch '^[0-9]+\.[0-9]+\.[0-9]+-rc[1-9][0-9]*$' -and $ManifestRelease -ceq "v$ManifestImageSet") {
+    $gitVersion = $ManifestRelease
+    try {
+        $shortSha = & git -C $ProjectDir rev-parse --short HEAD 2>$null
+        if ($LASTEXITCODE -eq 0 -and $shortSha) { $gitVersion = "$ManifestRelease-g$shortSha" }
+    } catch {}
+}
 if ($InstallType -in @('server', 'both')) {
     [System.IO.File]::WriteAllText((Join-Path $Dest 'server/.version'), $gitVersion, $Utf8NoBom)
 }
