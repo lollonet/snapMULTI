@@ -216,10 +216,6 @@ Explicitly out of scope — refuse scope-creep PRs that propose any of these wit
 
 When a contributor proposes one of these, point to this section and ask for the underlying problem — there is usually a less-invasive way to solve it within scope.
 
-## Second-brain note
+## Memory
 
-Applies on the maintainer's machine, where `~/Code/second-brain/notes/snapmulty.md` exists: the note that records where this project stands. Elsewhere, skip this section.
-
-- Work is done when the note describes the commit merged into `main`. Whoever merges a PR into `main`, or closes the work after the merge, runs `git fetch origin` here and updates the note following «Riallineare le note indietro» in `~/Code/second-brain/AGENTS.md`, moving the git source of «Stato» to the tip of `origin/main` that contains the merge. If the PR is still open, say so in the reply as a step to do after the merge.
-- Check: `python3 <checkout>/scripts/drift.py`, where `<checkout>` is the second-brain checkout in which you edited the note; the `snapMULTY` row reads «allineata». Exit code 1 is normal when other notes are behind: only this row counts.
-- Edit the note on a `feature/` branch of second-brain, never on `main`. Only the maintainer sets priority. No secrets or third-party personal data in the note.
+Do not update any note when work is done. On the maintainer's machine, report decisions, dates, promises, device tests and traps to the coordinating thread, which keeps the project memory following `~/Code/second-brain/memoria/REGOLA.md`. Never report secrets or third-party personal data.
